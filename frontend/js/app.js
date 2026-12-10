@@ -130,15 +130,26 @@ function switchTab(n){
 }
 $$(".rt").forEach(b => b.onclick = () => switchTab(b.dataset.rt));
 async function loadModels(){
-  const l = await fetch("/api/models").then(x => x.json());
+  const r = await fetch("/api/models").then(x => x.json());
+  const l = r.items || r, def = r.default;
   const opts = l.map(m => '<option value="' + m.id + '">' + m.name + (m.configured ? " ✓" : " (未配Key)") + '</option>').join("");
   $("#model-select").innerHTML = opts;
   $("#cfg-model").innerHTML = opts;
-  const firstOk = l.find(m => m.configured);
-  if(firstOk) $("#model-select").value = firstOk.id;
-  if(l.length) $("#model-label").textContent = "模型: " + $("#model-select").selectedOptions[0].textContent;
+  const saved = localStorage.getItem("wb_model");
+  const sel = (saved && l.find(m => m.id === saved && m.configured)) ||
+              l.find(m => m.id === def && m.configured) ||
+              l.find(m => m.configured) || l[0];
+  if(sel){ $("#model-select").value = sel.id; }
+  if(l.length && $("#model-select").selectedOptions[0])
+    $("#model-label").textContent = "模型: " + $("#model-select").selectedOptions[0].textContent;
   updateKeyStatus();
 }
+$("#model-select").onchange = function(){
+  if(this.selectedOptions[0]){
+    $("#model-label").textContent = "模型: " + this.selectedOptions[0].textContent;
+    localStorage.setItem("wb_model", this.value);
+  }
+};
 function updateKeyStatus(){
   const opt = $("#cfg-model").selectedOptions[0];
   if(opt) $("#key-status").textContent = opt.textContent.indexOf("✓") >= 0 ? "该模型 Key 已配置 ✓" : "该模型尚未配置 Key，粘贴后点保存";

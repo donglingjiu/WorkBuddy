@@ -19,13 +19,14 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.0.6"}
+async def health(): return {"status": "ok", "version": "1.0.8"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
 async def models():
-    return [{"id": k, "name": v.get("name"), "configured": bool(cfg.model_api_key(k))}
-            for k, v in cfg.models_registry().items()]
+    return {"default": cfg.default_model(),
+            "items": [{"id": k, "name": v.get("name"), "configured": bool(cfg.model_api_key(k))}
+                      for k, v in cfg.models_registry().items()]}
 @router.post("/config/key")
 async def set_key(inp: KeyIn):
     cfg.set_model_api_key(inp.model, inp.key)
