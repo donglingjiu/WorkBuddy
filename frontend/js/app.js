@@ -330,7 +330,25 @@ window._editLoad = async function(tid){
     editTaskId = t.id;
     const setv = (sel, v) => { const e = document.querySelector(sel); if(e) e.value = v; };
     setv('#tk-name', t.name); setv('#tk-cron', t.cron);
-    setv('#tk-workspace', t.workspace); setv('#tk-prompt', t.prompt);
+    setv('#tk-prompt', t.prompt); setv('#tk-model', t.model || '');
+    // v1.4.1 工作空间回填：ID 不可假设，按 placeholder 锚定 + 兜底链
+    const wsInp = document.querySelector('#panel-tasks input[placeholder*="工作空间"]') || document.querySelector('#tk-workspace');
+    if(wsInp) wsInp.value = t.workspace || localStorage.getItem('wb_ws') || '';
+    // v1.4.1 通知渠道勾选态回填（按标签文本匹配，单标签才生效，防误匹配）
+    try{
+      const chans = t.push_channel || ['desktop'];
+      const cmap = [['桌面通知','desktop'],['企业微信','wecom'],['飞书','feishu'],['钉钉','dingtalk']];
+      document.querySelectorAll('#panel-tasks input[type=checkbox]').forEach(cb => {
+        let lab = '';
+        const lw = cb.closest('label');
+        if(lw) lab = lw.textContent || '';
+        else if(cb.id){ const l2 = document.querySelector('label[for="' + cb.id + '"]'); if(l2) lab = l2.textContent || ''; }
+        const names = (lab.match(/桌面通知|企业微信|飞书|钉钉/g) || []);
+        if(names.length !== 1) return;
+        const hit = cmap.find(m => m[0] === names[0]);
+        if(hit) cb.checked = chans.indexOf(hit[1]) >= 0;
+      });
+    }catch(e){}
     setv('#tk-model', t.model || '');
     setSubmitLabel();
     if(typeof msg === 'function') msg('sys', '✏️ 已进入编辑模式：修改后点「保存修改」提交（Cron 会重新校验并重新调度）');
