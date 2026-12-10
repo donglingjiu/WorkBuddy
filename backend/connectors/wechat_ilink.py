@@ -213,7 +213,7 @@ def _handle_msg(m):
         text = ti.get("text") or it.get("text") or it.get("content") or ""
         if text: break
     frm = body.get("from_user_id") or body.get("fromuserid") or body.get("sender_id") or ""
-    ctok = body.get("context_token") or body.get("contexttoken") or ""
+    ctok = body.get("context_token") or body.get("contexttoken") or m.get("context_token") or m.get("contexttoken") or ""
     _log("收到消息: from=%s text=%r ctx=%s" % (frm, text[:40], "有" if ctok else "无"))
     with _LOCK:
         c = _cred()
@@ -221,7 +221,9 @@ def _handle_msg(m):
                          "ts": time.strftime("%m-%d %H:%M:%S")}
         c["expired"] = False
         _save_cred(c)
-    if not text: return
+    if not text:
+        _log("消息文本提取为空, 完整结构: %s" % json.dumps(m, ensure_ascii=False)[:400])
+        return
     low = text.strip().lower()
     if low in ("ping", "test"):
         send_text("pong ✓ WorkBuddy 微信通道正常 " + time.strftime("%H:%M:%S"))
@@ -304,7 +306,7 @@ def _poll_loop():
                     try: _handle_msg(m)
                     except Exception as e: _log("处理消息异常: %r" % e)
                 time.sleep(0.2); continue
-            if ret == 0:
+            if ret is None or ret == 0:
                 time.sleep(0.2)          # 官方定义: 长轮询超时空响应 = 正常
                 continue
             # ret 缺失或 200 且无业务键 → 未知信封, 捕获并节流
