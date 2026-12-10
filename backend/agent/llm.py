@@ -1,7 +1,7 @@
 import asyncio, json, httpx
 from backend import config as cfg
 class LLMError(Exception): pass
-async def chat_stream(messages, model_id, on_delta=None, temperature=0.3, max_tokens=4096, max_retries=3):
+async def chat_stream(messages, model_id, on_delta=None, temperature=0.3, max_tokens=4096, max_retries=3, cancel_check=None):
     reg = cfg.models_registry().get(model_id)
     if not reg: raise LLMError("未知模型: %s" % model_id)
     key = cfg.model_api_key(model_id)
@@ -26,6 +26,7 @@ async def chat_stream(messages, model_id, on_delta=None, temperature=0.3, max_to
                         body = (await resp.aread()).decode("utf-8", "replace")[:400]
                         raise LLMError("%s HTTP %s: %s" % (reg.get("name"), resp.status_code, body))
                     async for line in resp.aiter_lines():
+                        if cancel_check and cancel_check(): return full
                         if not line.startswith("data:"): continue
                         data = line[5:].strip()
                         if data == "[DONE]": break

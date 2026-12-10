@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
-let ws = null, mode = "craft", approvalId = null, cmdCard = null, streamEl = null, streamBuf = "", log = [], thinkEl = null;
+let ws = null, mode = "craft", approvalId = null, cmdCard = null, streamEl = null, streamBuf = "", log = [], thinkEl = null, sid = "s_" + Date.now();
 function connect(){
   const p = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(p + "://" + location.host + "/api/ws");
@@ -68,10 +68,10 @@ function addLog(t){
   log.unshift(t);
   $("#change-log").innerHTML = log.slice(0, 50).map(l => '<div class="log-item">' + esc(l) + '</div>').join("");
 }
-$("#modal-allow").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true, remember: false}); $("#modal").hidden = true; };
-$("#modal-remember").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true, remember: true}); $("#modal").hidden = true; };
-$("#modal-full").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true, full: true}); $("#modal").hidden = true; };
-$("#modal-deny").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: false}); $("#modal").hidden = true; };
+$("#modal-allow").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true, remember: false, session_id: sid}); $("#modal").hidden = true; };
+$("#modal-remember").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true, remember: true, session_id: sid}); $("#modal").hidden = true; };
+$("#modal-full").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true, full: true, session_id: sid}); $("#modal").hidden = true; };
+$("#modal-deny").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: false, session_id: sid}); $("#modal").hidden = true; };
 ["modal","env-modal"].forEach(id => {
   const el = document.getElementById(id);
   el.addEventListener("click", e => { if(e.target === el) el.hidden = true; });
@@ -83,7 +83,7 @@ function renderPlan(steps){
     '<div class="plan-step"><span class="n">' + (i+1) + '</span><div><b>' + esc(s.title) + '</b><br><span class="cmd-shell">[' + s.shell + ']</span><code>' + esc(s.command) + '</code><br><span style="color:var(--ink2)">' + esc(s.explanation || "") + '</span></div></div>').join("") +
     '<div class="modal-actions" style="margin-top:10px"><button class="ghost" id="pc">取消</button><button class="primary" id="pr">确认执行 ▶</button></div>';
   $("#chat").appendChild(c);
-  c.querySelector("#pr").onclick = () => { c.remove(); send({cmd:"run_plan", steps: steps}); $("#btn-abort").hidden = false; };
+  c.querySelector("#pr").onclick = () => { c.remove(); send({cmd:"run_plan", steps: steps, session_id: sid}); $("#btn-abort").hidden = false; };
   c.querySelector("#pc").onclick = () => c.remove();
   $("#chat").scrollTop = 1e9;
 }
@@ -93,10 +93,12 @@ function go(){
   const m = $("#input").value.trim(), w = $("#workspace-input").value.trim();
   if(!m || !ws || ws.readyState !== 1) return;
   if(!w){ alert("请先填写工作空间路径"); return; }
+  if(!$("#btn-abort").hidden){ msg("sys", "当前会话仍在执行任务，请等待完成，或点「✚ 新会话」"); return; }
   msg("user", m); $("#input").value = ""; $("#btn-abort").hidden = false;
-  send({cmd:"chat", message: m, workspace: w, model: $("#model-select").value, mode: mode});
+  send({cmd:"chat", message: m, workspace: w, model: $("#model-select").value, mode: mode, session_id: sid});
 }
-$("#btn-abort").onclick = () => send({cmd:"abort"});
+$("#btn-abort").onclick = () => send({cmd:"abort", session_id: sid});
+$("#btn-new").onclick = () => { sid = "s_" + Date.now(); $("#chat").innerHTML = ""; log = []; $("#change-log").innerHTML = ""; msg("sys", "🆕 已开启新会话"); };
 $$(".seg button").forEach(b => b.onclick = () => {
   $$(".seg button").forEach(x => x.classList.remove("active"));
   b.classList.add("active"); mode = b.dataset.mode;

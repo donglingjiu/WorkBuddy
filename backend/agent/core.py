@@ -28,11 +28,12 @@ def extract_json(text):
         try: return json.loads(m.group(0).replace("\n","\\n").replace("\t","\\t"))
         except Exception: return None
 class AgentSession:
-    def __init__(self, emit, workspace, model_id, mode="craft", session_id=None):
+    def __init__(self, emit, workspace, model_id, mode="craft", session_id=None, interactive=True):
         self.emit = emit; self.workspace = Path(workspace)
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.model_id = model_id; self.mode = mode; self.history = []
         self.steps = 0; self.running = False; self.aborted = False
+        self.interactive = interactive
         self.approvals = {}; self._procs = []
         self.approved_once = set(); self.full_access = False
         self.session_id = session_id or ("s_%d" % int(time.time()*1000))
@@ -73,6 +74,10 @@ class AgentSession:
             self.emit("cmd.done", {"code": -1, "output": r, "command": command}); return r
         if (v["risk"] == "high" and cfg.get("safety.require_approval_high", True)
                 and not self.full_access and command not in self.approved_once):
+            if not self.interactive:
+                r = "[高危命令已自动拒绝] 定时任务无法人工审批；请调整任务指令避开删除/安装类命令，或在网页端手动执行该步骤。"
+                self.emit("cmd.done", {"code": -1, "output": r, "command": command})
+                return r
             aid = "apr_%d" % self.steps
             fut = asyncio.get_running_loop().create_future()
             self.approvals[aid] = {"fut": fut, "cmd": command}
@@ -121,7 +126,9 @@ class AgentSession:
     async def _ask(self, text):
         self.history.append({"role": "user", "content": text})
         msgs = [{"role": "system", "content": self._sys()}] + self.history[-20:]
-        rep = await llm.chat_stream(msgs, self.model_id, on_delta=lambda p: self.emit("agent.delta", {"text": p}))
+        rep = await llm.chat_stream(msgs, self.model_id, on_delta=lambda p: self.emit("agent.delta", {"text": p}),
+                                    cancel_check=lambda: self.aborted)
+        if self.aborted: return
         self.history.append({"role": "assistant", "content": rep})
         self.emit("agent.final", {"text": rep})
     async def _plan(self, text):
@@ -129,7 +136,8 @@ class AgentSession:
         pp = ('为以下任务制定执行计划，只输出JSON：{"thought":"","steps":[{"title":"步骤名","shell":"powershell",'
               '"command":"完整命令","explanation":"说明"}],"summary":"一句话概括"}。任务：' + text)
         msgs = [{"role": "system", "content": self._sys()}] + self.history[-20:-1] + [{"role": "user", "content": pp}]
-        raw = await llm.chat_stream(msgs, self.model_id)
+        raw = await llm.chat_stream(msgs, self.model_id, cancel_check=lambda: self.aborted)
+        if self.aborted: return
         p = extract_json(raw) or {}
         self.emit("plan.ready", {"steps": p.get("steps", []), "summary": p.get("summary", "")})
     async def run_plan(self, steps):
@@ -142,7 +150,8 @@ class AgentSession:
             msgs = [{"role": "system", "content": self._sys()}] + self.history[-24:]
             if note: msgs.append({"role": "user", "content": note}); note = ""
             self.emit("agent.thinking", {"step": self.steps + 1})
-            raw = await llm.chat_stream(msgs, self.model_id)
+            raw = await llm.chat_stream(msgs, self.model_id, cancel_check=lambda: self.aborted)
+            if self.aborted: return
             o = extract_json(raw); self.history.append({"role": "assistant", "content": raw[:3000]})
             if not o:
                 note = "输出不是合法JSON协议，请严格按协议重新输出一个JSON对象。"; continue

@@ -88,7 +88,7 @@ async def run_task(tid, manual=True):
     mid = t.get("model") or cfg.default_model()
     logs = []
     def emit(e, p): logs.append("[%s] %s" % (e, json.dumps(p, ensure_ascii=False)[:400]))
-    s = AgentSession(emit, ws, mid, "craft")
+    s = AgentSession(emit, ws, mid, "craft", interactive=False)
     await s.run(t["prompt"])
     aborted = any(l.startswith("[agent.aborted]") for l in logs)
     err = next((l for l in logs if l.startswith("[agent.error]")), None)

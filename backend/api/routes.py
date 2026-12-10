@@ -1,4 +1,4 @@
-import asyncio
+import asyncio, time
 from pathlib import Path
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.responses import FileResponse
@@ -10,16 +10,29 @@ from backend.skills import manager as skills
 from backend.scheduler import tasks as sch
 from backend.connectors.notify import push_all
 router = APIRouter(prefix="/api")
-_state = {"session": None}
+_sessions = {}
+_order = []
+def _register(s):
+    _sessions[s.session_id] = s
+    if s.session_id in _order: _order.remove(s.session_id)
+    _order.append(s.session_id)
+    while len(_sessions) > 30:
+        victim = None
+        for k in _order:
+            so = _sessions.get(k)
+            if so and not so.running: victim = k; break
+        if not victim: break
+        _order.remove(victim); _sessions.pop(victim, None)
 class SkillIn(BaseModel):
     name: str; desc: str; prompt: str
 class TaskIn(BaseModel):
     name: str; cron: str; workspace: str; prompt: str
     push_channel: list = ["desktop"]
+    model: str = ""
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.1.1"}
+async def health(): return {"status": "ok", "version": "1.2.0"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -52,17 +65,30 @@ async def ws_ep(ws: WebSocket):
         while True:
             d = await ws.receive_json(); c = d.get("cmd")
             if c == "chat":
-                s = AgentSession(emit, d["workspace"], d.get("model", cfg.default_model()), d.get("mode", "craft"))
-                _state["session"] = s
+                sid = d.get("session_id") or ("s_%d" % int(time.time()*1000))
+                s = _sessions.get(sid)
+                if s is not None and s.running:
+                    s.emit("agent.error", {"message": "当前会话仍有任务在执行，请等待完成，或点「✚ 新会话」后再发送。"})
+                    continue
+                if s is None:
+                    s = AgentSession(emit, d["workspace"], d.get("model", cfg.default_model()),
+                                     d.get("mode", "craft"), session_id=sid, interactive=True)
+                    _register(s)
+                else:
+                    s.mode = d.get("mode", s.mode)
+                    s.model_id = d.get("model", s.model_id)
+                    try:
+                        s.workspace = Path(d["workspace"]); s.workspace.mkdir(parents=True, exist_ok=True)
+                    except Exception: pass
                 loop.create_task(s.run(d["message"]))
             elif c == "run_plan":
-                s = _state["session"]
-                if s: loop.create_task(s.run_plan(d.get("steps", [])))
+                s = _sessions.get(d.get("session_id") or "")
+                if s and not s.running: loop.create_task(s.run_plan(d.get("steps", [])))
             elif c == "approve":
-                s = _state["session"]
+                s = _sessions.get(d.get("session_id") or "")
                 if s: s.resolve(d["approval_id"], d.get("approved", False), d.get("remember", False), d.get("full", False))
             elif c == "abort":
-                s = _state["session"]
+                s = _sessions.get(d.get("session_id") or "")
                 if s: await s.abort()
     except (WebSocketDisconnect, ConnectionResetError, RuntimeError):
         pass
