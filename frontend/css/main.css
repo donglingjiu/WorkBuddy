@@ -91,3 +91,5 @@ button.danger-ok{background:var(--danger);color:#fff;border:none;padding:8px 18p
 
 .seg button{white-space:nowrap}
 .cmd-head code{word-break:break-all}
+
+.modal-card pre{word-break:normal;overflow-wrap:anywhere}

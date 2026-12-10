@@ -20,7 +20,7 @@ SYS = """你是 WorkBuddy——运行在用户 Windows 电脑上的本地执行�
 3. 图表用 matplotlib，先设 plt.rcParams['font.sans-serif']=['Microsoft YaHei']；产物统一存 output/ 目录。
 4. Excel用pandas+openpyxl；Word用python-docx；PPT用python-pptx。
 5. 面向用户的说明用中文。
-6. 路径一律使用正斜杠 / 写（如 output/test.py），禁止反斜杠 \ —— 单反斜杠在JSON协议中会被当成转义符破坏路径；PowerShell完全支持正斜杠。"""
+6. 路径一律使用正斜杠 / 写（如 output/test.py），禁用反斜杠—— 单反斜杠在JSON协议中会被当成转义符破坏路径；PowerShell完全支持正斜杠。"""
 _PATH_ESC = re.compile(r'([A-Za-z0-9_.\-])\\(t|n|r|b|f)([A-Za-z0-9_.\-])')
 _INV_ESC = re.compile(r'\\(?!["\\/bfnrtu])')
 def extract_json(text):
@@ -47,7 +47,14 @@ class AgentSession:
     def _sys(self):
         sk = SK.render_for_prompt()
         sb = ("\n## 已加载技能(按需遵循)\n" + sk) if sk else ""
-        return SYS.format(workspace=str(self.workspace), skill_block=sb)
+        sys_text = SYS.format(workspace=str(self.workspace), skill_block=sb)
+        try:
+            if self.workspace.resolve().name.lower() == "output":
+                sys_text = sys_text.replace("产物统一存 output/ 目录",
+                    "产物直接存当前目录——工作空间本身已是 output 目录，严禁再创建 output 子目录")
+        except Exception:
+            pass
+        return sys_text
     def _persist(self):
         try:
             (self._hist_dir / (self.session_id + ".json")).write_text(
