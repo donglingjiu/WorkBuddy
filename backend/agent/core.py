@@ -1,4 +1,4 @@
-import asyncio, json, re, traceback
+import asyncio, json, re, traceback, time
 from pathlib import Path
 from backend import config as cfg
 from backend.agent import llm, safety
@@ -28,16 +28,35 @@ def extract_json(text):
         try: return json.loads(m.group(0).replace("\n","\\n").replace("\t","\\t"))
         except Exception: return None
 class AgentSession:
-    def __init__(self, emit, workspace, model_id, mode="craft"):
+    def __init__(self, emit, workspace, model_id, mode="craft", session_id=None):
         self.emit = emit; self.workspace = Path(workspace)
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.model_id = model_id; self.mode = mode; self.history = []
-        self.steps = 0; self.running = False; self.aborted = False; self.approvals = {}
+        self.steps = 0; self.running = False; self.aborted = False
+        self.approvals = {}; self._procs = []
+        self.session_id = session_id or ("s_%d" % int(time.time()*1000))
+        self._hist_dir = cfg.DATA / "history"; self._hist_dir.mkdir(parents=True, exist_ok=True)
     def _sys(self):
         sk = SK.render_for_prompt()
         sb = ("\n## 已加载技能(按需遵循)\n" + sk) if sk else ""
         return SYS.format(workspace=str(self.workspace), skill_block=sb)
-    async def abort(self): self.aborted = True
+    def _persist(self):
+        try:
+            (self._hist_dir / (self.session_id + ".json")).write_text(
+                json.dumps({"workspace": str(self.workspace), "model": self.model_id,
+                            "history": self.history[-60:]}, ensure_ascii=False, indent=1),
+                encoding="utf-8")
+        except Exception: pass
+    async def abort(self):
+        self.aborted = True
+        for p in list(self._procs):
+            try:
+                import subprocess as sp
+                sp.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                       capture_output=True, timeout=10)
+            except Exception: pass
+        self._procs.clear()
+        self.emit("agent.final", {"text": "任务已被用户中止，正在运行的命令已终止。"})
     async def _execute(self, shell, command):
         v = safety.classify(command, shell)
         if v["risk"] == "blocked":
@@ -54,15 +73,20 @@ class AgentSession:
             if not await self._wait(aid):
                 self.emit("cmd.done", {"code": -1, "output": "[用户拒绝执行]", "command": command})
                 return "[用户拒绝执行]"
+        if self.aborted: return "[任务已中止]"
         self.emit("cmd.start", {"command": command, "shell": shell})
-        loop = asyncio.get_event_loop(); to = cfg.get("agent.cmd_timeout", 180)
-        res = await loop.run_in_executor(None, lambda: run_command(shell, command, str(self.workspace), to))
-        self.emit("cmd.output", {"chunk": res.output[-4000:] or "(无输出)"})
-        if res.timed_out: self.emit("cmd.output", {"chunk": "\n[超时%d秒已终止]" % to})
+        loop = asyncio.get_running_loop(); to = cfg.get("agent.cmd_timeout", 180)
+        holder = []
+        res = await loop.run_in_executor(None, lambda: run_command(shell, command, str(self.workspace), to, holder))
+        self._procs.clear()
+        out = res.output[-4000:] or "(无输出)"
+        if res.timed_out: out += "\n[超时%d秒已终止]" % to
+        if self.aborted: out += "\n[任务中止]"
+        self.emit("cmd.output", {"chunk": out})
         self.emit("cmd.done", {"code": res.code, "duration": res.duration, "command": command})
         return "exit_code=%d\n%s" % (res.code, res.output[-6000:] or "(无输出)")
     async def _wait(self, aid):
-        fut = asyncio.get_event_loop().create_future(); self.approvals[aid] = fut
+        fut = asyncio.get_running_loop().create_future(); self.approvals[aid] = fut
         try: return await asyncio.wait_for(fut, 600)
         except asyncio.TimeoutError: return False
         finally: self.approvals.pop(aid, None)
@@ -81,7 +105,7 @@ class AgentSession:
         except Exception as e:
             self.emit("agent.error", {"message": "%s\n%s" % (e, traceback.format_exc()[-600:])})
         finally:
-            self.running = False; self.emit("agent.idle", {})
+            self.running = False; self._persist(); self.emit("agent.idle", {})
     async def _ask(self, text):
         self.history.append({"role": "user", "content": text})
         msgs = [{"role": "system", "content": self._sys()}] + self.history[-20:]
@@ -123,5 +147,6 @@ class AgentSession:
             self.steps += 1
             self.emit("step.begin", {"idx": self.steps, "explanation": o.get("explanation", "")})
             obs = await self._execute(o.get("shell", "powershell"), o["command"])
+            self._persist()
             note = "命令执行结果：\n%s\n\n请继续输出下一个JSON；若任务已完成请 finish。" % obs
         self.emit("agent.final", {"text": "已达最大步数(%d)或任务已中止。" % mx})
