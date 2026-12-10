@@ -84,3 +84,5 @@ button.danger-ok{background:var(--danger);color:#fff;border:none;padding:8px 18p
 .env-ok{color:var(--ok)}.env-fail{color:var(--danger)}.env-warn{color:var(--warn)}.env-opt{color:var(--ink2)}
 /* 修复：hidden 属性被 display:flex 覆盖导致弹窗无法关闭 */
 .modal[hidden]{display:none!important}
+
+.msg.thinking{align-self:flex-start;background:none;border:1px dashed var(--line);color:var(--ink2);font-size:12px;font-style:italic}

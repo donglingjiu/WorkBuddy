@@ -1,6 +1,6 @@
 import asyncio
 from pathlib import Path
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from backend import config as cfg
@@ -19,7 +19,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.0.5"}
+async def health(): return {"status": "ok", "version": "1.0.6"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -45,10 +45,8 @@ async def ws_ep(ws: WebSocket):
                 await ws.send_json({"type": evt, **payload})
             except Exception:
                 pass
-        try:
-            loop.create_task(_send())
-        except RuntimeError:
-            pass
+        try: loop.create_task(_send())
+        except RuntimeError: pass
     try:
         while True:
             d = await ws.receive_json(); c = d.get("cmd")
@@ -108,7 +106,13 @@ async def del_skill(sid: str): return {"ok": skills.delete(sid)}
 async def get_tasks(): return sch.list_tasks()
 @router.post("/tasks")
 async def add_task(inp: TaskIn):
-    return sch.add_task(inp.name, inp.cron, inp.workspace, inp.prompt, inp.push_channel)
+    try:
+        return sch.add_task(inp.name, inp.cron, inp.workspace, inp.prompt, inp.push_channel)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+@router.get("/tasks/{tid}/logs")
+async def task_logs(tid: str):
+    return {"log": sch.recent_log(tid)}
 @router.put("/tasks/{tid}")
 async def toggle_task(tid: str, enabled: bool): return sch.update_task(tid, enabled=enabled)
 @router.delete("/tasks/{tid}")

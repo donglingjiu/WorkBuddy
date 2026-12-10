@@ -1,5 +1,5 @@
 const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
-let ws = null, mode = "craft", approvalId = null, cmdCard = null, streamEl = null, streamBuf = "", log = [];
+let ws = null, mode = "craft", approvalId = null, cmdCard = null, streamEl = null, streamBuf = "", log = [], thinkEl = null;
 function connect(){
   const p = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(p + "://" + location.host + "/api/ws");
@@ -12,11 +12,19 @@ function conn(on){
   $("#conn-text").textContent = on ? "已连接" : "重连中…";
 }
 function send(o){ if(ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function killThink(){ if(thinkEl){ thinkEl.remove(); thinkEl = null; } }
 function handle(ev){
   switch(ev.type){
+    case "agent.thinking":
+      killThink();
+      thinkEl = document.createElement("div");
+      thinkEl.className = "msg thinking";
+      thinkEl.textContent = "🤔 思考中…";
+      $("#chat").appendChild(thinkEl); $("#chat").scrollTop = 1e9;
+      break;
     case "agent.delta": stream(ev.text); break;
-    case "step.begin": flush(); msg("sys", "⚙ 步骤 " + ev.idx + (ev.explanation ? " · " + ev.explanation : "")); break;
-    case "cmd.start": cmdCard = addCmd(ev); break;
+    case "step.begin": killThink(); flush(); msg("sys", "⚙ 步骤 " + ev.idx + (ev.explanation ? " · " + ev.explanation : "")); break;
+    case "cmd.start": killThink(); cmdCard = addCmd(ev); break;
     case "cmd.output": if(cmdCard){ const b = cmdCard.querySelector(".cmd-body"); b.textContent += ev.chunk; b.scrollTop = 1e9; } break;
     case "cmd.done":
       if(cmdCard){
@@ -31,12 +39,13 @@ function handle(ev){
       $("#modal-reason").textContent = "原因: " + (ev.reason || "高危命令");
       $("#modal-cmd").textContent = "[" + ev.shell + "] " + ev.command;
       $("#modal").hidden = false; break;
-    case "plan.ready": renderPlan(ev.steps); break;
-    case "agent.ask": flush(); msg("agent", "❓ " + ev.question); $("#btn-abort").hidden = true; break;
-    case "agent.aborted": flush(); msg("agent", "⛔ " + ev.text); $("#btn-abort").hidden = true; break; case "agent.final": flush(); msg("agent", "✅ " + ev.text); $("#btn-abort").hidden = true; break;
-    case "agent.error": flush(); msg("agent", "❌ " + ev.message); $("#btn-abort").hidden = true; break;
-    case "agent.idle": $("#btn-abort").hidden = true; tree(); break;
-    case "skill.saved": msg("sys", "🧩 技能已沉淀: " + ev.name); loadSkills(); break;
+    case "plan.ready": killThink(); renderPlan(ev.steps); break;
+    case "agent.ask": killThink(); flush(); msg("agent", "❓ " + ev.question); $("#btn-abort").hidden = true; break;
+    case "agent.final": killThink(); flush(); msg("agent", "✅ " + ev.text); $("#btn-abort").hidden = true; break;
+    case "agent.aborted": killThink(); flush(); msg("agent", "⛔ " + ev.text); $("#btn-abort").hidden = true; break;
+    case "agent.error": killThink(); flush(); msg("agent", "❌ " + ev.message); $("#btn-abort").hidden = true; break;
+    case "agent.idle": killThink(); $("#btn-abort").hidden = true; tree(); break;
+    case "skill.saved": killThink(); msg("sys", "🧩 技能已沉淀: " + ev.name); loadSkills(); break;
   }
 }
 function flush(){ streamBuf = ""; streamEl = null; }
@@ -49,7 +58,7 @@ function stream(t){
   if(!streamEl){ streamEl = document.createElement("div"); streamEl.className = "msg agent"; $("#chat").appendChild(streamEl); }
   streamBuf += t; streamEl.textContent = streamBuf; $("#chat").scrollTop = 1e9;
 }
-function esc(s){ return String(s).replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/'/g,"&#39;").replace(/"/g,"&quot;"); }
 function addCmd(ev){
   const c = document.createElement("div"); c.className = "cmd-card";
   c.innerHTML = '<div class="cmd-head"><span><span class="cmd-shell">[' + ev.shell + ']</span><code>' + esc(ev.command) + '</code></span><span class="badge run">执行中</span></div><div class="cmd-body"></div>';
@@ -168,25 +177,50 @@ $("#btn-skill-add").onclick = async () => {
 window.delSkill = async id => { await fetch("/api/skills/" + id, {method:"DELETE"}); loadSkills(); };
 async function loadTasks(){
   const l = await fetch("/api/tasks").then(x => x.json());
-  $("#task-list").innerHTML = l.map(t =>
-    '<div class="card"><h4>⏰ ' + esc(t.name) + " " + (t.enabled ? "🟢" : "⏸") + '</h4>' +
-    '<div class="meta">Cron: ' + esc(t.cron) + " · 空间: " + esc(t.workspace) + '<br>上次: ' + esc(t.last_run || "未运行") + " (" + esc(t.last_status || "-") + ')</div>' +
+  $("#task-list").innerHTML = l.map(t => {
+    const stColor = t.last_status === "success" ? "var(--ok)" : t.last_status === "aborted" ? "var(--warn)" : t.last_status ? "var(--danger)" : "var(--ink2)";
+    return '<div class="card"><h4>⏰ ' + esc(t.name) + " " + (t.enabled ? "🟢" : "⏸") + '</h4>' +
+    '<div class="meta">Cron: <code>' + esc(t.cron) + '</code> · 空间: ' + esc(t.workspace) + '<br>' +
+    '上次: ' + esc(t.last_run || "未运行") + ' <span style="color:' + stColor + '">(' + esc(t.last_status || "-") + ')</span>' +
+    (t.last_message ? '<br>结果: ' + esc(t.last_message) : "") + '</div>' +
     '<div class="actions"><button class="ghost" onclick="runTask(\'' + t.id + '\')">立即运行</button>' +
+    '<button class="ghost" onclick="viewLog(\'' + t.id + '\')">查看日志</button>' +
     '<button class="ghost" onclick="togTask(\'' + t.id + '\',' + (!t.enabled) + ')">' + (t.enabled ? "暂停" : "启用") + '</button>' +
-    '<button class="danger" onclick="delTask(\'' + t.id + '\')">删除</button></div></div>').join("");
+    '<button class="danger" onclick="delTask(\'' + t.id + '\')">删除</button></div></div>';
+  }).join("");
 }
+$("#tk-cron-preset").onchange = function(){
+  const v = this.value;
+  if(v && v !== "custom") $("#tk-cron").value = v;
+  if(v === "custom") $("#tk-cron").value = "", $("#tk-cron").focus();
+};
 $("#btn-task-add").onclick = async () => {
-  const ch = [];
-  if($("#tk-desktop").checked) ch.push("desktop");
-  if($("#tk-wecom").checked) ch.push("wecom");
-  if($("#tk-feishu").checked) ch.push("feishu");
-  if($("#tk-dingtalk").checked) ch.push("dingtalk");
-  await fetch("/api/tasks", {method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({name: $("#tk-name").value, cron: $("#tk-cron").value,
-      workspace: $("#tk-ws").value, prompt: $("#tk-prompt").value, push_channel: ch})});
+  const name = $("#tk-name").value.trim(), cron = $("#tk-cron").value.trim(),
+        ws2 = $("#tk-ws").value.trim(), prompt = $("#tk-prompt").value.trim();
+  if(!name || !cron || !ws2 || !prompt){
+    alert("必填项缺失: " + [
+      !name ? "任务名" : "", !cron ? "Cron 表达式" : "", !ws2 ? "工作空间" : "", !prompt ? "任务指令" : ""
+    ].filter(Boolean).join(" / "));
+    return;
+  }
+  const res = await fetch("/api/tasks", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({name: name, cron: cron, workspace: ws2, prompt: prompt,
+      push_channel: (["desktop","wecom","feishu","dingtalk"].filter(k => $( "#tk-" + (k === "desktop" ? "desktop" : k)).checked))})});
+  if(!res.ok){
+    const e = await res.json().catch(() => ({}));
+    alert("创建失败: " + (e.detail || ("HTTP " + res.status)));
+    return;
+  }
+  $("#tk-name").value = $("#tk-cron").value = $("#tk-ws").value = $("#tk-prompt").value = "";
+  $("#tk-cron-preset").value = "";
   loadTasks();
 };
-window.runTask = async id => { await fetch("/api/tasks/" + id + "/run", {method:"POST"}); alert("已触发"); };
+window.runTask = async id => { await fetch("/api/tasks/" + id + "/run", {method:"POST"}); alert("已触发，稍后刷新查看结果"); setTimeout(loadTasks, 3000); };
+window.viewLog = async id => {
+  const r = await fetch("/api/tasks/" + id + "/logs").then(x => x.json());
+  $("#preview-box").innerHTML = "<h4>📜 最近一次运行日志</h4><pre class='mono' style='max-height:60vh'>" + esc(r.log || "暂无") + "</pre>";
+  switchTab("preview");
+};
 window.togTask = async (id, en) => { await fetch("/api/tasks/" + id + "?enabled=" + en, {method:"PUT"}); loadTasks(); };
 window.delTask = async id => { await fetch("/api/tasks/" + id, {method:"DELETE"}); loadTasks(); };
 $("#btn-notify-save").onclick = () => {

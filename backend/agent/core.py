@@ -133,7 +133,8 @@ class AgentSession:
         while self.steps < mx and not self.aborted:
             msgs = [{"role": "system", "content": self._sys()}] + self.history[-24:]
             if note: msgs.append({"role": "user", "content": note}); note = ""
-            raw = await llm.chat_stream(msgs, self.model_id, on_delta=lambda p: self.emit("agent.delta", {"text": p}))
+            self.emit("agent.thinking", {"step": self.steps + 1})
+            raw = await llm.chat_stream(msgs, self.model_id)
             o = extract_json(raw); self.history.append({"role": "assistant", "content": raw[:3000]})
             if not o:
                 note = "输出不是合法JSON协议，请严格按协议重新输出一个JSON对象。"; continue
