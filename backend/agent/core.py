@@ -19,13 +19,19 @@ SYS = """你是 WorkBuddy——运行在用户 Windows 电脑上的本地执行�
 2. 命令非交互(加 -y / -Force)；一次只做一件事；失败先读输出再修正，最多重试2次。
 3. 图表用 matplotlib，先设 plt.rcParams['font.sans-serif']=['Microsoft YaHei']；产物统一存 output/ 目录。
 4. Excel用pandas+openpyxl；Word用python-docx；PPT用python-pptx。
-5. 面向用户的说明用中文。"""
+5. 面向用户的说明用中文。
+6. 路径一律使用正斜杠 / 写（如 output/test.py），禁止反斜杠 \ —— 单反斜杠在JSON协议中会被当成转义符破坏路径；PowerShell完全支持正斜杠。"""
+_PATH_ESC = re.compile(r'([A-Za-z0-9_.\-])\\(t|n|r|b|f)([A-Za-z0-9_.\-])')
+_INV_ESC = re.compile(r'\\(?!["\\/bfnrtu])')
 def extract_json(text):
     m = re.search(r"\{[\s\S]*\}", text)
     if not m: return None
-    try: return json.loads(m.group(0))
+    s = m.group(0)
+    s = _PATH_ESC.sub(lambda mo: mo.group(1) + "\\\\" + mo.group(2) + mo.group(3), s)
+    s = _INV_ESC.sub(lambda mo: "\\\\", s)
+    try: return json.loads(s)
     except Exception:
-        try: return json.loads(m.group(0).replace("\n","\\n").replace("\t","\\t"))
+        try: return json.loads(s.replace("\n","\\n").replace("\t","\\t"))
         except Exception: return None
 class AgentSession:
     def __init__(self, emit, workspace, model_id, mode="craft", session_id=None, interactive=True):
