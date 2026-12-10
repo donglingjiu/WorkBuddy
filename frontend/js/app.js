@@ -387,3 +387,81 @@ window.fetch = async function(url, opts){
     });
   }).observe(tp, {childList: true, subtree: true});
 })();
+// ===== v1.5.0 P1-d Step1 微信 iLink 绑定卡（连接器页 DOM 注入） =====
+(function ilinkCard(){
+  const mount = () => {
+    const nav = [...document.querySelectorAll('.nav-item')].find(b => /connect/i.test(b.dataset.panel || ''));
+    const panel = nav ? document.getElementById(nav.dataset.panel) : null;
+    if(!panel || panel.querySelector('.il-card')) return !panel ? false : true;
+    const div = document.createElement('div');
+    div.className = 'card il-card';
+    div.innerHTML =
+      '<h3>💬 个人微信（iLink 官方通道）</h3>' +
+      '<div id="il-state" class="meta">加载中…</div>' +
+      '<div id="il-qr-box" hidden style="text-align:center;margin:10px 0">' +
+        '<img id="il-qr-img" style="max-width:220px;border:6px solid #fff;border-radius:8px" alt="二维码"/>' +
+        '<div class="meta">微信扫码并确认登录</div></div>' +
+      '<div class="actions">' +
+        '<button class="primary" id="il-bind">📱 扫码绑定</button>' +
+        '<button class="ghost" id="il-test">发送测试消息</button>' +
+        '<button class="danger" id="il-unbind">解绑</button></div>' +
+      '<div class="meta" style="margin-top:6px">协议约束: bot 仅能回复消息 —— 绑定后请在微信里给 bot 发一条「ping」激活会话; 主动推送约 10 条/24h; 会话过期需重新扫码。</div>';
+    panel.prepend(div);
+    const $l = s => div.querySelector(s);
+    const stEl = $l('#il-state'), qrBox = $l('#il-qr-box'), qrImg = $l('#il-qr-img');
+    let pollTimer = null;
+    const refresh = async () => {
+      try {
+        const s = await fetch('/api/connectors/ilink/state').then(x => x.json());
+        if(s.bound && !s.expired){
+          stEl.innerHTML = '🟢 已绑定 ' + (s.bot_id || '') + ' · 最近入站: ' + (s.last_msg_at || '尚未收到(发 ping 激活)');
+          qrBox.hidden = true;
+        } else if(s.bound && s.expired){
+          stEl.textContent = '🟡 已绑定但会话过期 —— 请重新扫码，或给 bot 发消息尝试恢复';
+        } else {
+          stEl.textContent = '⚪ 未绑定 —— 点「扫码绑定」用微信扫码';
+        }
+      } catch(e){ stEl.textContent = '状态加载失败: ' + e.message; }
+    };
+    $l('#il-bind').onclick = async () => {
+      try {
+        const r = await fetch('/api/connectors/ilink/qrcode', {method:'POST'}).then(x => x.json());
+        if(r.detail){ alert(r.detail); return; }
+        qrImg.src = 'data:image/png;base64,' + r.qr_png;
+        qrBox.hidden = false; stEl.textContent = '⏳ 等待扫码…';
+        const token = r.qrcode;
+        clearTimeout(pollTimer);
+        const loop = async () => {
+          try {
+            const p = await fetch('/api/connectors/ilink/poll?qrcode=' + encodeURIComponent(token)).then(x => x.json());
+            if(p.status === 'confirmed'){ stEl.textContent = '✅ 绑定成功！请在微信里给 bot 发一条「ping」激活会话'; qrBox.hidden = true; refresh(); return; }
+            if(p.status === 'expired'){ stEl.textContent = '⚠️ 二维码已过期，请重新点「扫码绑定」'; qrBox.hidden = true; return; }
+            if(p.status === 'scaned'){ stEl.textContent = '📲 已扫码，请在手机上确认…'; }
+            pollTimer = setTimeout(loop, 800);
+          } catch(e){ pollTimer = setTimeout(loop, 2500); }
+        };
+        loop();
+      } catch(e){ alert('获取二维码失败: ' + e.message); }
+    };
+    $l('#il-test').onclick = async () => {
+      const btn = $l('#il-test'); btn.disabled = true;
+      try {
+        const r = await fetch('/api/connectors/ilink/test', {method:'POST'});
+        const d = await r.json().catch(() => ({}));
+        if(!r.ok) alert('推送失败: ' + (d.detail || r.status)); else alert('✅ 已发送，请在微信查看');
+        refresh();
+      } finally { btn.disabled = false; }
+    };
+    $l('#il-unbind').onclick = async () => {
+      if(!confirm('解绑后需重新扫码，确认？')) return;
+      await fetch('/api/connectors/ilink', {method:'DELETE'});
+      refresh();
+    };
+    refresh();
+    return true;
+  };
+  if(!mount()){
+    document.addEventListener('DOMContentLoaded', () => setTimeout(mount, 300));
+    setTimeout(mount, 800);
+  }
+})();

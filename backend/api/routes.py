@@ -9,6 +9,7 @@ from backend.agent.core import AgentSession
 from backend.skills import manager as skills
 from backend.scheduler import tasks as sch
 from backend.connectors.notify import push_all
+from backend.connectors import wechat_ilink as il
 router = APIRouter(prefix="/api")
 _sessions = {}
 _order = []
@@ -32,7 +33,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.4.1"}
+async def health(): return {"status": "ok", "version": "1.5.0"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -146,6 +147,27 @@ async def session_delete(sid: str):
     _sessions.pop(sid, None)
     if sid in _order: _order.remove(sid)
     return {"ok": True}
+@router.get("/connectors/ilink/state")
+async def il_state(): return il.state()
+@router.post("/connectors/ilink/qrcode")
+async def il_qr():
+    try: return il.qrcode_new()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail="获取二维码失败: " + str(e)[:200])
+@router.get("/connectors/ilink/poll")
+async def il_poll(qrcode: str):
+    try: return il.qrcode_poll(qrcode)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail="轮询失败: " + str(e)[:200])
+@router.post("/connectors/ilink/test")
+async def il_test():
+    r = il.send_text("WorkBuddy iLink 通道测试 ✓ " + time.strftime("%Y-%m-%d %H:%M:%S"))
+    if not r.get("ok"):
+        raise HTTPException(status_code=400, detail=r.get("detail", "发送失败"))
+    return r
+@router.delete("/connectors/ilink")
+async def il_unbind(): return il.unbind()
+
 @router.get("/files/list")
 async def files_list(path: str = "."):
     root = Path(path)
@@ -215,3 +237,6 @@ async def run_task(tid: str):
 @router.post("/notify/test")
 async def notify_test(channel: str = "desktop"):
     await push_all("WorkBuddy 测试通知", "连接成功 ✓", [channel]); return {"ok": True}
+
+# v1.5.0: 启动 iLink 收消息长轮询守护线程
+il.start_poll()
