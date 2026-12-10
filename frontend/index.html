@@ -9,7 +9,7 @@
 <body>
 <div id="app">
 <header id="topbar">
-  <div class="logo"><span class="logo-dot"></span>WorkBuddy <small>v1.0.9</small></div>
+  <div class="logo"><span class="logo-dot"></span>WorkBuddy <small>v1.1.0</small></div>
   <div class="top-right">
     <span id="conn-dot" class="dot off"></span><span id="conn-text">连接中…</span>
     <button id="btn-env" class="ghost">环境探测</button>
@@ -36,16 +36,16 @@
   <div class="composer">
     <div class="mode-row">
       <div class="seg">
-        <button data-mode="ask">Ask</button>
+        <button data-mode="ask">💬 快速问答</button>
         <button data-mode="plan">Plan</button>
-        <button data-mode="craft" class="active">Craft</button>
+        <button data-mode="craft" class="active">🚀 自主工作</button>
       </div>
       <select id="model-select"></select>
       <button id="btn-abort" class="danger" hidden>中止</button>
     </div>
     <textarea id="input" rows="2" placeholder="描述任务… 例：扫描此目录，合并所有Excel为汇总表，画柱状图，生成分析报告到 output/"></textarea>
     <div class="send-row">
-      <span class="hint">Craft 会实际执行命令 · 高危命令需审批 · Enter发送 / Shift+Enter换行</span>
+      <span class="hint">自主工作会实际执行命令 · 高危审批：允许一次/记住本会话/完全访问 · Enter发送 / Shift+Enter换行</span>
       <button id="btn-send" class="primary">发送 ▶</button>
     </div>
   </div>
@@ -132,7 +132,7 @@
     <pre id="modal-cmd" class="mono"></pre>
     <div class="modal-actions">
       <button id="modal-deny" class="ghost">拒绝</button>
-      <button id="modal-approve" class="danger-ok">批准执行</button>
+      <button id="modal-allow" class="ghost">允许一次</button><button id="modal-remember" class="ghost">记住本会话</button><button id="modal-full" class="danger-ok">完全访问</button>
     </div>
   </div>
 </div>

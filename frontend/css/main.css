@@ -86,3 +86,5 @@ button.danger-ok{background:var(--danger);color:#fff;border:none;padding:8px 18p
 .modal[hidden]{display:none!important}
 
 .msg.thinking{align-self:flex-start;background:none;border:1px dashed var(--line);color:var(--ink2);font-size:12px;font-style:italic}
+
+.modal-actions{flex-wrap:wrap}

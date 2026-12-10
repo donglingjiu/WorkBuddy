@@ -68,7 +68,9 @@ function addLog(t){
   log.unshift(t);
   $("#change-log").innerHTML = log.slice(0, 50).map(l => '<div class="log-item">' + esc(l) + '</div>').join("");
 }
-$("#modal-approve").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true}); $("#modal").hidden = true; };
+$("#modal-allow").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true, remember: false}); $("#modal").hidden = true; };
+$("#modal-remember").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true, remember: true}); $("#modal").hidden = true; };
+$("#modal-full").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: true, full: true}); $("#modal").hidden = true; };
 $("#modal-deny").onclick = () => { send({cmd:"approve", approval_id: approvalId, approved: false}); $("#modal").hidden = true; };
 ["modal","env-modal"].forEach(id => {
   const el = document.getElementById(id);

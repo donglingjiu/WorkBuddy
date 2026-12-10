@@ -26,7 +26,8 @@ def list_tasks():
     for t in _load():
         t2 = dict(t)
         t2["model"] = t.get("model") or ""
-        t2["model_effective"] = t2["model"] or cfg.default_model()
+        _eff = t2["model"] or cfg.default_model()
+        t2["model_effective"] = (cfg.models_registry().get(_eff) or {}).get("name", _eff)
         t2["next_run"] = next_run(t["id"])
         out.append(t2)
     return out

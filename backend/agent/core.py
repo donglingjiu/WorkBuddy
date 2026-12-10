@@ -34,6 +34,7 @@ class AgentSession:
         self.model_id = model_id; self.mode = mode; self.history = []
         self.steps = 0; self.running = False; self.aborted = False
         self.approvals = {}; self._procs = []
+        self.approved_once = set(); self.full_access = False
         self.session_id = session_id or ("s_%d" % int(time.time()*1000))
         self._hist_dir = cfg.DATA / "history"; self._hist_dir.mkdir(parents=True, exist_ok=True)
     def _sys(self):
@@ -56,9 +57,9 @@ class AgentSession:
                        capture_output=True, timeout=10)
             except Exception: pass
         self._procs.clear()
-        for aid, fut in list(self.approvals.items()):
-            if fut and not fut.done():
-                fut.set_result(False)
+        for aid, entry in list(self.approvals.items()):
+            if entry and not entry["fut"].done():
+                entry["fut"].set_result(False)
         self.approvals.clear()
         self.emit("agent.aborted", {"text": "任务已被用户中止，正在运行的命令已终止。"})
     async def _execute(self, shell, command):
@@ -70,11 +71,20 @@ class AgentSession:
         if not w["ok"]:
             r = "[沙盒拦截] %s: %s" % (w["reason"], w["path"])
             self.emit("cmd.done", {"code": -1, "output": r, "command": command}); return r
-        if v["risk"] == "high" and cfg.get("safety.require_approval_high", True):
+        if (v["risk"] == "high" and cfg.get("safety.require_approval_high", True)
+                and not self.full_access and command not in self.approved_once):
             aid = "apr_%d" % self.steps
+            fut = asyncio.get_running_loop().create_future()
+            self.approvals[aid] = {"fut": fut, "cmd": command}
             self.emit("approval_required", {"approval_id": aid, "command": command,
                                             "shell": shell, "reason": v["reason"]})
-            if not await self._wait(aid):
+            try:
+                ok = await asyncio.wait_for(fut, 600)
+            except asyncio.TimeoutError:
+                ok = False
+            finally:
+                self.approvals.pop(aid, None)
+            if not ok:
                 self.emit("cmd.done", {"code": -1, "output": "[用户拒绝执行]", "command": command})
                 return "[用户拒绝执行]"
         if self.aborted: return "[任务已中止]"
@@ -89,14 +99,12 @@ class AgentSession:
         self.emit("cmd.output", {"chunk": out})
         self.emit("cmd.done", {"code": res.code, "duration": res.duration, "command": command})
         return "exit_code=%d\n%s" % (res.code, res.output[-6000:] or "(无输出)")
-    async def _wait(self, aid):
-        fut = asyncio.get_running_loop().create_future(); self.approvals[aid] = fut
-        try: return await asyncio.wait_for(fut, 600)
-        except asyncio.TimeoutError: return False
-        finally: self.approvals.pop(aid, None)
-    def resolve(self, aid, ok):
-        f = self.approvals.get(aid)
-        if f and not f.done(): f.set_result(ok)
+    def resolve(self, aid, ok, remember=False, full=False):
+        if full: self.full_access = True
+        entry = self.approvals.get(aid)
+        if not entry: return
+        if ok and remember: self.approved_once.add(entry["cmd"])
+        if not entry["fut"].done(): entry["fut"].set_result(ok)
     async def run(self, text):
         self.running = True; self.aborted = False
         try:

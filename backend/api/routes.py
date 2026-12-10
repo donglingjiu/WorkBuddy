@@ -19,7 +19,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.0.9"}
+async def health(): return {"status": "ok", "version": "1.1.0"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -60,7 +60,7 @@ async def ws_ep(ws: WebSocket):
                 if s: loop.create_task(s.run_plan(d.get("steps", [])))
             elif c == "approve":
                 s = _state["session"]
-                if s: s.resolve(d["approval_id"], d["approved"])
+                if s: s.resolve(d["approval_id"], d.get("approved", False), d.get("remember", False), d.get("full", False))
             elif c == "abort":
                 s = _state["session"]
                 if s: await s.abort()
