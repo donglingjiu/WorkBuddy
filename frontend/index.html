@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" href="data:,">
+<title>WorkBuddy · AI 智能体工作台</title>
+<link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
+<div id="app">
+<header id="topbar">
+  <div class="logo"><span class="logo-dot"></span>WorkBuddy <small>v1.0</small></div>
+  <div class="top-right">
+    <span id="conn-dot" class="dot off"></span><span id="conn-text">连接中…</span>
+    <button id="btn-env" class="ghost">环境探测</button>
+  </div>
+</header>
+<div id="layout">
+<aside id="sidebar">
+  <nav>
+    <button class="nav-item active" data-panel="work">💬 工作台</button>
+    <button class="nav-item" data-panel="tasks">⏰ 定时任务</button>
+    <button class="nav-item" data-panel="skills">🧩 技能库</button>
+    <button class="nav-item" data-panel="notify">🔗 连接器</button>
+    <button class="nav-item" data-panel="settings">⚙ 设置</button>
+  </nav>
+  <div class="sb-footer" id="model-label">模型: -</div>
+</aside>
+<main id="center">
+<section class="panel active" id="panel-work">
+  <div class="ws-head">
+    <input id="workspace-input" placeholder="工作空间路径，如 C:\Users\ghfan\WorkBuddySpace（不存在会自动创建）">
+    <button id="btn-refresh-tree" class="ghost">刷新文件树</button>
+  </div>
+  <div id="chat" class="chat"></div>
+  <div class="composer">
+    <div class="mode-row">
+      <div class="seg">
+        <button data-mode="ask">Ask</button>
+        <button data-mode="plan">Plan</button>
+        <button data-mode="craft" class="active">Craft</button>
+      </div>
+      <select id="model-select"></select>
+      <button id="btn-abort" class="danger" hidden>中止</button>
+    </div>
+    <textarea id="input" rows="2" placeholder="描述任务… 例：扫描此目录，合并所有Excel为汇总表，画柱状图，生成分析报告到 output/"></textarea>
+    <div class="send-row">
+      <span class="hint">Craft 会实际执行命令 · 高危命令需审批 · Enter发送 / Shift+Enter换行</span>
+      <button id="btn-send" class="primary">发送 ▶</button>
+    </div>
+  </div>
+</section>
+<section class="panel" id="panel-tasks">
+  <h2>定时任务</h2>
+  <div class="form-grid">
+    <input id="tk-name" placeholder="任务名：每周一整理资料">
+    <input id="tk-cron" placeholder="Cron 表达式：0 9 * * 1（分 时 日 月 周）">
+    <input id="tk-ws" placeholder="工作空间绝对路径">
+    <textarea id="tk-prompt" rows="3" placeholder="任务指令"></textarea>
+    <div class="chk-row">
+      <label><input type="checkbox" id="tk-desktop" checked>桌面通知</label>
+      <label><input type="checkbox" id="tk-wecom">企业微信</label>
+      <label><input type="checkbox" id="tk-feishu">飞书</label>
+      <label><input type="checkbox" id="tk-dingtalk">钉钉</label>
+    </div>
+    <button id="btn-task-add" class="primary">新建任务</button>
+  </div>
+  <div id="task-list"></div>
+</section>
+<section class="panel" id="panel-skills">
+  <h2>技能库 <small>内置 + Agent 自动沉淀</small></h2>
+  <div class="form-grid">
+    <input id="sk-name" placeholder="技能英文名，如 report-gen">
+    <input id="sk-desc" placeholder="一句话描述 / 触发条件">
+    <textarea id="sk-prompt" rows="4" placeholder="技能指令（Markdown）"></textarea>
+    <button id="btn-skill-add" class="primary">保存技能</button>
+  </div>
+  <div id="skill-list"></div>
+</section>
+<section class="panel" id="panel-notify">
+  <h2>连接器（Webhook 推送）</h2>
+  <div class="form-grid">
+    <input id="nf-wecom" placeholder="企业微信群机器人 Webhook URL">
+    <input id="nf-feishu" placeholder="飞书自定义机器人 Webhook URL">
+    <input id="nf-dingtalk" placeholder="钉钉机器人 Webhook URL">
+    <div class="chk-row">
+      <button class="ghost" data-test="wecom">测试企微</button>
+      <button class="ghost" data-test="feishu">测试飞书</button>
+      <button class="ghost" data-test="dingtalk">测试钉钉</button>
+      <button class="ghost" data-test="desktop">测试桌面弹窗</button>
+    </div>
+    <button id="btn-notify-save" class="primary">保存连接器</button>
+  </div>
+</section>
+<section class="panel" id="panel-settings">
+  <h2>模型 API Key</h2>
+  <div class="form-grid">
+    <select id="cfg-model"></select>
+    <input id="cfg-key" type="password" placeholder="粘贴 API Key（智谱 key 从 open.bigmodel.cn 获取）">
+    <button id="btn-key-save" class="primary">保存 Key</button>
+    <div id="key-status" class="meta">选择模型后粘贴对应平台的 Key</div>
+  </div>
+  <h2>说明</h2>
+  <div class="form-grid">
+    <div class="meta">· Key 只保存在本机 config\config.yaml，不上传任何第三方<br>· 同平台多个模型条目（如智谱三个型号）共享同一 Key，保存一次全部生效<br>· 保存后顶部模型下拉会立刻显示 ✓，无需重启</div>
+  </div>
+</section>
+</main>
+<aside id="results">
+  <div class="res-tabs">
+    <button class="rt active" data-rt="files">📁 文件</button>
+    <button class="rt" data-rt="preview">👁 预览</button>
+    <button class="rt" data-rt="log">📜 变更</button>
+  </div>
+  <div id="res-files" class="res active"><div id="file-tree"></div></div>
+  <div id="res-preview" class="res"><div id="preview-box">点击右侧文件预览</div></div>
+  <div id="res-log" class="res"><div id="change-log"></div></div>
+</aside>
+</div>
+</div>
+<div id="modal" class="modal" hidden>
+  <div class="modal-card">
+    <h3>⚠ 高危命令待审批</h3>
+    <div id="modal-reason" class="modal-reason"></div>
+    <pre id="modal-cmd" class="mono"></pre>
+    <div class="modal-actions">
+      <button id="modal-deny" class="ghost">拒绝</button>
+      <button id="modal-approve" class="danger-ok">批准执行</button>
+    </div>
+  </div>
+</div>
+<div id="env-modal" class="modal" hidden>
+  <div class="modal-card wide">
+    <h3>🖥 本地环境探测报告</h3>
+    <div id="env-report"></div>
+    <div class="modal-actions"><button class="ghost" onclick="document.getElementById('env-modal').hidden=true">关闭</button></div>
+  </div>
+</div>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+import asyncio, json, re, traceback
+from pathlib import Path
+from backend import config as cfg
+from backend.agent import llm, safety
+from backend.agent.executor import run_command
+from backend.skills import manager as SK
+SYS = """你是 WorkBuddy——运行在用户 Windows 电脑上的本地执行型智能体，你通过执行命令完成任务。
+- 工作空间(文件操作默认目录，请用相对路径): {workspace}
+- shell 可选: powershell | cmd | python；系统为 Windows，命令必须兼容且非交互
+- 可用 Python 库: pandas openpyxl matplotlib python-docx python-pptx Pillow httpx
+{skill_block}
+## 输出协议：每次只输出一个 JSON 对象，不要用 markdown 包裹
+{{"thought":"简短思考","action":"command","shell":"powershell","command":"...","explanation":"这条命令做什么"}}
+{{"thought":"","action":"finish","summary":"最终交付总结(中文，列出产物文件路径)"}}
+{{"thought":"","action":"ask","question":"需要用户补充的问题"}}
+{{"thought":"","action":"save_skill","skill_name":"英文id","skill_desc":"中文描述","skill_prompt":"沉淀的可复用指令"}}
+## 硬规则
+1. 删除仅限工作空间内，用 Remove-Item；绝不删除工作空间外文件。
+2. 命令非交互(加 -y / -Force)；一次只做一件事；失败先读输出再修正，最多重试2次。
+3. 图表用 matplotlib，先设 plt.rcParams['font.sans-serif']=['Microsoft YaHei']；产物统一存 output/ 目录。
+4. Excel用pandas+openpyxl；Word用python-docx；PPT用python-pptx。
+5. 面向用户的说明用中文。"""
+def extract_json(text):
+    m = re.search(r"\{[\s\S]*\}", text)
+    if not m: return None
+    try: return json.loads(m.group(0))
+    except Exception:
+        try: return json.loads(m.group(0).replace("\n","\\n").replace("\t","\\t"))
+        except Exception: return None
+class AgentSession:
+    def __init__(self, emit, workspace, model_id, mode="craft"):
+        self.emit = emit; self.workspace = Path(workspace)
+        self.workspace.mkdir(parents=True, exist_ok=True)
+        self.model_id = model_id; self.mode = mode; self.history = []
+        self.steps = 0; self.running = False; self.aborted = False; self.approvals = {}
+    def _sys(self):
+        sk = SK.render_for_prompt()
+        sb = ("\n## 已加载技能(按需遵循)\n" + sk) if sk else ""
+        return SYS.format(workspace=str(self.workspace), skill_block=sb)
+    async def abort(self): self.aborted = True
+    async def _execute(self, shell, command):
+        v = safety.classify(command, shell)
+        if v["risk"] == "blocked":
+            self.emit("cmd.done", {"code": -1, "output": "[安全拦截] " + v["reason"], "command": command})
+            return "[安全拦截] " + v["reason"]
+        w = safety.check_workspace(command, shell, self.workspace)
+        if not w["ok"]:
+            r = "[沙盒拦截] %s: %s" % (w["reason"], w["path"])
+            self.emit("cmd.done", {"code": -1, "output": r, "command": command}); return r
+        if v["risk"] == "high" and cfg.get("safety.require_approval_high", True):
+            aid = "apr_%d" % self.steps
+            self.emit("approval_required", {"approval_id": aid, "command": command,
+                                            "shell": shell, "reason": v["reason"]})
+            if not await self._wait(aid):
+                self.emit("cmd.done", {"code": -1, "output": "[用户拒绝执行]", "command": command})
+                return "[用户拒绝执行]"
+        self.emit("cmd.start", {"command": command, "shell": shell})
+        loop = asyncio.get_event_loop(); to = cfg.get("agent.cmd_timeout", 180)
+        res = await loop.run_in_executor(None, lambda: run_command(shell, command, str(self.workspace), to))
+        self.emit("cmd.output", {"chunk": res.output[-4000:] or "(无输出)"})
+        if res.timed_out: self.emit("cmd.output", {"chunk": "\n[超时%d秒已终止]" % to})
+        self.emit("cmd.done", {"code": res.code, "duration": res.duration, "command": command})
+        return "exit_code=%d\n%s" % (res.code, res.output[-6000:] or "(无输出)")
+    async def _wait(self, aid):
+        fut = asyncio.get_event_loop().create_future(); self.approvals[aid] = fut
+        try: return await asyncio.wait_for(fut, 600)
+        except asyncio.TimeoutError: return False
+        finally: self.approvals.pop(aid, None)
+    def resolve(self, aid, ok):
+        f = self.approvals.get(aid)
+        if f and not f.done(): f.set_result(ok)
+    async def run(self, text):
+        self.running = True; self.aborted = False
+        try:
+            if self.mode == "ask": await self._ask(text)
+            elif self.mode == "plan": await self._plan(text)
+            else:
+                self.history.append({"role": "user", "content": text}); await self._loop()
+        except llm.LLMError as e:
+            self.emit("agent.error", {"message": str(e)})
+        except Exception as e:
+            self.emit("agent.error", {"message": "%s\n%s" % (e, traceback.format_exc()[-600:])})
+        finally:
+            self.running = False; self.emit("agent.idle", {})
+    async def _ask(self, text):
+        self.history.append({"role": "user", "content": text})
+        msgs = [{"role": "system", "content": self._sys()}] + self.history[-20:]
+        rep = await llm.chat_stream(msgs, self.model_id, on_delta=lambda p: self.emit("agent.delta", {"text": p}))
+        self.history.append({"role": "assistant", "content": rep})
+        self.emit("agent.final", {"text": rep})
+    async def _plan(self, text):
+        self.history.append({"role": "user", "content": text})
+        pp = ('为以下任务制定执行计划，只输出JSON：{"thought":"","steps":[{"title":"步骤名","shell":"powershell",'
+              '"command":"完整命令","explanation":"说明"}],"summary":"一句话概括"}。任务：' + text)
+        msgs = [{"role": "system", "content": self._sys()}] + self.history[-20:-1] + [{"role": "user", "content": pp}]
+        raw = await llm.chat_stream(msgs, self.model_id)
+        p = extract_json(raw) or {}
+        self.emit("plan.ready", {"steps": p.get("steps", []), "summary": p.get("summary", "")})
+    async def run_plan(self, steps):
+        self.mode = "craft"
+        self.history.append({"role": "user", "content": "我已确认以下计划，开始执行：\n" + json.dumps(steps, ensure_ascii=False)})
+        await self._loop()
+    async def _loop(self):
+        mx = cfg.get("agent.max_steps", 30); note = ""
+        while self.steps < mx and not self.aborted:
+            msgs = [{"role": "system", "content": self._sys()}] + self.history[-24:]
+            if note: msgs.append({"role": "user", "content": note}); note = ""
+            raw = await llm.chat_stream(msgs, self.model_id, on_delta=lambda p: self.emit("agent.delta", {"text": p}))
+            o = extract_json(raw); self.history.append({"role": "assistant", "content": raw[:3000]})
+            if not o:
+                note = "输出不是合法JSON协议，请严格按协议重新输出一个JSON对象。"; continue
+            a = o.get("action", "command")
+            if a == "finish":
+                self.emit("agent.final", {"text": o.get("summary", "任务完成")}); return
+            if a == "ask":
+                self.emit("agent.ask", {"question": o.get("question", "")}); return
+            if a == "save_skill":
+                SK.create(o.get("skill_name","skill"), o.get("skill_desc",""), o.get("skill_prompt",""))
+                self.emit("skill.saved", {"name": o.get("skill_name")})
+                note = "技能已保存。请继续任务或 finish。"; continue
+            if not o.get("command"):
+                note = "command为空，请重新输出。"; continue
+            self.steps += 1
+            self.emit("step.begin", {"idx": self.steps, "explanation": o.get("explanation", "")})
+            obs = await self._execute(o.get("shell", "powershell"), o["command"])
+            note = "命令执行结果：\n%s\n\n请继续输出下一个JSON；若任务已完成请 finish。" % obs
+        self.emit("agent.final", {"text": "已达最大步数(%d)或任务已中止。" % mx})
