@@ -416,7 +416,7 @@ window.fetch = async function(url, opts){
       '<div class="actions">' +
         '<button class="primary il-bind">📱 扫码绑定</button>' +
         '<button class="ghost il-test">发送测试消息</button>' +
-        '<button class="danger il-unbind">解绑</button></div>' +
+        '<button class="danger il-unbind">解绑</button><button class="ghost il-probe">🔬 诊断探测</button></div>' +
       '<div class="meta" style="margin-top:6px">协议约束: bot 仅能回复消息 —— 绑定后请在微信里给 bot 发一条「ping」激活会话; 主动推送约 10 条/24h; 会话过期需重新扫码。</div>';
     panel.prepend(div);
     wire(div);
@@ -470,7 +470,7 @@ window.fetch = async function(url, opts){
         refresh();
       }finally{ btn.disabled = false; }
     };
-    div.querySelector('.il-probe').onclick = async () => {
+    (div.querySelector('.il-probe')||{}).onclick = async () => {
       const btn = div.querySelector('.il-probe'); btn.disabled = true;
       try{
         const r = await fetch('/api/connectors/ilink/probe').then(x => x.json());
