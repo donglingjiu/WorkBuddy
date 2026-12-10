@@ -470,6 +470,15 @@ window.fetch = async function(url, opts){
         refresh();
       }finally{ btn.disabled = false; }
     };
+    div.querySelector('.il-probe').onclick = async () => {
+      const btn = div.querySelector('.il-probe'); btn.disabled = true;
+      try{
+        const r = await fetch('/api/connectors/ilink/probe').then(x => x.json());
+        window.__ilinkProbe = r;
+        prompt('探测结果(可全选复制, 也可控制台看 __ilinkProbe):', JSON.stringify(r));
+      }catch(e){ alert('探测失败: ' + e.message); }
+      finally{ btn.disabled = false; }
+    };
     div.querySelector('.il-unbind').onclick = async () => {
       if(!confirm('解绑后需重新扫码，确认？')) return;
       ilGen++;

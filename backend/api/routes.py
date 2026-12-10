@@ -33,7 +33,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.5.0-p3"}
+async def health(): return {"status": "ok", "version": "1.5.0-p4"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -165,6 +165,9 @@ async def il_test():
     if not r.get("ok"):
         raise HTTPException(status_code=400, detail=r.get("detail", "发送失败"))
     return r
+@router.get("/connectors/ilink/probe")
+async def il_probe(): return il.probe()
+
 @router.delete("/connectors/ilink")
 async def il_unbind():
     r = il.unbind()

@@ -1,17 +1,17 @@
-"""微信 iLink Bot 官方协议客户端 v2 (ClawBot 通道)
-域名: ilinkai.weixin.qq.com (腾讯官方产品, 《微信ClawBot功能使用条款》背书)
-协议依据: @tencent-weixin/openclaw-weixin v1.0.3 源码逆向 + 多方实测文档交叉印证
+"""微信 iLink Bot 官方协议客户端 v3 (ClawBot 通道)
+协议依据: 腾讯官方 docs/protocol_zh_CN.md + @tencent-weixin/openclaw-weixin@2.4.6
+逆向文档 + Python 复刻记录(2026-08-19 核对) 三源交叉印证
 
-v2 (2026-12-11) 关键变更:
-- [死锁修复] threading.Lock → RLock。v1 中 unbind()/_handle_msg()/_poll_loop()
-  在持锁状态调用 _save_cred() 二次加锁(非重入锁) → 线程永久冻结:
-    * unbind 死锁 → DELETE 端点挂起 → 「解绑无效果」(已实测复现)
-    * 首次成功轮询保存游标即死锁 → 收消息线程冻结 → 「ping 永无回复」
-- [可观测化] 全链路时间戳日志(终端直出) + _DIAG 运行时诊断(state 端点暴露, UI 展示)
-- [协议校准] getupdates=HTTP长轮询(hold~35s,非WebSocket); ret=0空响应=超时正常退出;
-  会话过期字段为 errcode:-14; longpolling_timeout_ms 自适应下一轮超时;
-  失败退避 2s → 连续3次后 30s (官方 monitor.ts 策略);
-  ret=-2 多为 context_token 失效, 需用户重新发消息激活
+v3 (2026-12-11) 关键变更:
+- [版本对齐] iLink-App-ClientVersion 132102(=2.4.6, 编码 major<<16|minor<<8|patch);
+  base_info: channel_version "2.4.6" + bot_agent (v2 误发 legacy 标识 "1.0.3")
+- [notifystart] 轮询启动前 best-effort POST /ilink/bot/msg/notifystart (2.x 流程)
+- [自适应信封] ret/errcode/code 三键探测 + data 包裹解包:
+    ret=0 显式空响应 = 长轮询正常超时退出(0.2s 立即重试)
+    ret 缺失/200 且无业务键 = 未知信封 → 全量捕获(日志+采样文件) + 5s 节流
+- [诊断] probe(): 单次 getupdates 全量探测(HTTP状态/最终URL/响应头/正文600字符/JSON键)
+    经 /api/connectors/ilink/probe 暴露, 前端一键触发
+- [观测] state() 暴露 last_resp_head; 前3次+每次异常响应打印响应头
 """
 import base64, io, json, random, threading, time, uuid as _uuid
 import httpx
@@ -19,22 +19,30 @@ from backend import config as cfg
 
 BASE = "https://ilinkai.weixin.qq.com"
 STORE = cfg.DATA / "ilink.json"
-VERSION = "1.0.3"
-_LOCK = threading.RLock()   # v2: 可重入锁 —— 同线程再次进入不再死锁
+SAMPLES = cfg.DATA / "ilink_resp_samples.txt"
+VERSION = "2.4.6"                      # channel_version, 对齐官方 2.4.6
+CLIENT_VER = "132102"                  # (2<<16)|(4<<8)|6
+BOT_AGENT = "WorkBuddy/1.5.0"
+_LOCK = threading.RLock()
 _STARTED = False
+_NOTIFIED = False
 STOP = False
+_CLIENT = httpx.Client()               # 持久连接 + cookie 连续性
 _DIAG = {"poll_count": 0, "msg_count": 0, "err_count": 0, "last_poll_at": "",
          "last_status": "", "last_ret": "", "last_error": "", "last_resp_head": ""}
 
 def _log(m):
     print("[ilink %s] %s" % (time.strftime("%m-%d %H:%M:%S"), m), flush=True)
 
+def _base_info():
+    return {"channel_version": VERSION, "bot_agent": BOT_AGENT}
+
 def _hdrs(auth=True):
     uin = base64.b64encode(str(random.randint(0, 2**32 - 1)).encode()).decode()
     h = {"Content-Type": "application/json",
          "AuthorizationType": "ilink_bot_token",
          "iLink-App-Id": "bot",
-         "iLink-App-ClientVersion": "132100",
+         "iLink-App-ClientVersion": CLIENT_VER,
          "X-WECHAT-UIN": uin}
     if auth:
         tok = _cred().get("bot_token", "")
@@ -53,6 +61,30 @@ def _save_cred(d):
 def _base_url():
     return (_cred().get("baseurl") or BASE).rstrip("/")
 
+def _parse_ret(d):
+    if not isinstance(d, dict): return "nonjson", [], ""
+    ret = None
+    for k in ("ret", "errcode", "code"):
+        if k in d: ret = d[k]; break
+    if isinstance(ret, str):
+        try: ret = int(ret)
+        except Exception: pass
+    data = d.get("data") if isinstance(d.get("data"), dict) else d
+    msgs = data.get("msgs") or data.get("messages") or data.get("msg_list") or []
+    cur = data.get("get_updates_buf") or data.get("cursor") or ""
+    return ret, msgs, cur
+
+def _sample(head):
+    try:
+        key = head[:60]
+        if not hasattr(_sample, "_seen"): _sample._seen = set()
+        if key in _sample._seen: return
+        _sample._seen.add(key)
+        SAMPLES.parent.mkdir(parents=True, exist_ok=True)
+        with open(SAMPLES, "a", encoding="utf-8") as f:
+            f.write("[%s] %s\n" % (time.strftime("%m-%d %H:%M:%S"), head[:400]))
+    except Exception: pass
+
 def state():
     c = _cred()
     return {"bound": bool(c.get("bot_token")), "expired": bool(c.get("expired")),
@@ -61,29 +93,29 @@ def state():
             "has_ctx": bool((c.get("last_ctx") or {}).get("context_token")),
             "diag": {k: _DIAG.get(k) for k in
                      ("poll_count", "msg_count", "err_count", "last_poll_at",
-                      "last_status", "last_ret", "last_error")}}
+                      "last_status", "last_ret", "last_error", "last_resp_head")}}
 
 # ---------- 扫码登录 ----------
 def qrcode_new():
-    r = httpx.get(_base_url() + "/ilink/bot/get_bot_qrcode",
-                  params={"bot_type": 3}, headers=_hdrs(auth=False), timeout=15)
+    r = _CLIENT.get(_base_url() + "/ilink/bot/get_bot_qrcode",
+                    params={"bot_type": 3}, headers=_hdrs(auth=False), timeout=15)
     r.raise_for_status()
     d = r.json()
     token = d.get("qrcode", "")
     payload = d.get("qrcode_img_content", "")
-    _log("取码: qrcode=%s... img_content=%s..." % (str(token)[:12], str(payload)[:40]))
+    _log("取码: qrcode=%s... img=%s..." % (str(token)[:12], str(payload)[:40]))
     if not token or not payload:
         raise RuntimeError("iLink 返回异常: " + json.dumps(d, ensure_ascii=False)[:200])
     if payload.startswith("data:image") or payload.startswith("iVBOR"):
         return {"qrcode": token, "qr_png": payload.split(",")[-1]}
     import qrcode
-    img = qrcode.make(payload)   # qrcode_img_content 是待编码URL字符串(非图片), 需生成PNG
+    img = qrcode.make(payload)
     buf = io.BytesIO(); img.save(buf, format="PNG")
     return {"qrcode": token, "qr_png": base64.b64encode(buf.getvalue()).decode()}
 
 def qrcode_poll(token):
-    r = httpx.get(_base_url() + "/ilink/bot/get_qrcode_status",
-                  params={"qrcode": token}, headers=_hdrs(auth=False), timeout=40)
+    r = _CLIENT.get(_base_url() + "/ilink/bot/get_qrcode_status",
+                    params={"qrcode": token}, headers=_hdrs(auth=False), timeout=40)
     r.raise_for_status()
     d = r.json()
     st = d.get("status", "wait")
@@ -98,16 +130,43 @@ def qrcode_poll(token):
                   "expired": False})
         c.pop("last_ctx", None); c.pop("cursor", None)
         _save_cred(c)
-        _log("绑定成功: bot=%s token=%s..." % (c["ilink_bot_id"], str(c["bot_token"])[:16]))
+        global _NOTIFIED
+        _NOTIFIED = False
+        _log("绑定成功: bot=%s" % c["ilink_bot_id"])
     return {"status": st}
 
 def unbind():
-    with _LOCK:                  # RLock: 内部 _save_cred 再入安全, v1 在此死锁
-        _save_cred({})
+    global _NOTIFIED
+    with _LOCK: _save_cred({})
+    _NOTIFIED = False
     _log("已解绑, 凭据文件已清空")
     return {"ok": True}
 
-# ---------- 发消息(回复模式: 必须携带最近入站消息的 context_token) ----------
+# ---------- 单次全量探测(诊断入口) ----------
+def probe():
+    c = _cred()
+    if not c.get("bot_token"): return {"error": "未绑定"}
+    body = {"get_updates_buf": c.get("cursor", ""), "base_info": _base_info()}
+    try:
+        r = _CLIENT.post(_base_url() + "/ilink/bot/getupdates",
+                         json=body, headers=_hdrs(), timeout=45)
+        try:
+            d = r.json(); parsed = True
+        except Exception:
+            d = None; parsed = False
+        ret, msgs, cur = _parse_ret(d if isinstance(d, dict) else {})
+        return {"http_status": r.status_code, "final_url": str(r.url),
+                "content_type": r.headers.get("content-type", ""),
+                "json_parsed": parsed,
+                "json_keys": list(d.keys()) if isinstance(d, dict) else None,
+                "ret": ret, "msgs_len": len(msgs) if msgs else 0,
+                "cursor_present": bool(cur),
+                "body_head": (r.text or "")[:600],
+                "req_headers_sent": {k: v for k, v in _hdrs().items() if k != "Authorization"}}
+    except Exception as e:
+        return {"error": repr(e)[:250]}
+
+# ---------- 发消息 ----------
 def send_text(text):
     c = _cred()
     if not c.get("bot_token"):
@@ -118,19 +177,21 @@ def send_text(text):
     ctok = ctx.get("context_token", "")
     if not ctok:
         return {"ok": False, "detail": "iLink 协议要求先收到用户消息才能回复 —— 请在微信里给 bot 发一条消息(如 ping)激活"}
-    body = {"msg": {"to_user_id": ctx.get("from_user_id", ""),
+    body = {"msg": {"from_user_id": "",
+                    "to_user_id": ctx.get("from_user_id", ""),
                     "client_id": _uuid.uuid4().hex,
                     "message_type": 2, "message_state": 2,
                     "context_token": ctok,
                     "item_list": [{"type": 1, "text_item": {"text": str(text)[:1800]}}]},
-            "base_info": {"channel_version": VERSION}}
+            "base_info": _base_info()}
     try:
-        r = httpx.post(_base_url() + "/ilink/bot/sendmessage", json=body, headers=_hdrs(), timeout=20)
+        r = _CLIENT.post(_base_url() + "/ilink/bot/sendmessage",
+                         json=body, headers=_hdrs(), timeout=20)
         try: d = r.json()
         except Exception: d = {}
-        ret = d.get("ret", d.get("errcode", r.status_code))
+        ret = d.get("ret", d.get("errcode", d.get("code", r.status_code)))
         _log("send_text → HTTP %s ret=%s %s" % (r.status_code, ret, json.dumps(d, ensure_ascii=False)[:120]))
-        if ret == -14 or d.get("errcode") == -14:
+        if ret == -14:
             with _LOCK:
                 c = _cred(); c["expired"] = True; _save_cred(c)
             return {"ok": False, "detail": "会话过期(-14), 请重新扫码绑定"}
@@ -154,7 +215,7 @@ def _handle_msg(m):
     frm = body.get("from_user_id") or body.get("fromuserid") or body.get("sender_id") or ""
     ctok = body.get("context_token") or body.get("contexttoken") or ""
     _log("收到消息: from=%s text=%r ctx=%s" % (frm, text[:40], "有" if ctok else "无"))
-    with _LOCK:                  # RLock: 内部保存再入安全, v1 在此死锁
+    with _LOCK:
         c = _cred()
         c["last_ctx"] = {"context_token": ctok, "from_user_id": frm,
                          "ts": time.strftime("%m-%d %H:%M:%S")}
@@ -171,66 +232,91 @@ def _handle_msg(m):
     else:
         send_text("已收到: %s\n(看门狗通道就绪, 关键词: ping / 状态)" % text[:80])
 
+def _notify_start():
+    try:
+        r = _CLIENT.post(_base_url() + "/ilink/bot/msg/notifystart",
+                         json={"base_info": _base_info()}, headers=_hdrs(), timeout=10)
+        _log("notifystart → HTTP %s %s" % (r.status_code, (r.text or "")[:100]))
+    except Exception as e:
+        _log("notifystart 异常(忽略): %r" % e)
+
 def _poll_loop():
+    global _NOTIFIED
     _log("守护线程启动, 等待绑定凭据...")
     consec_fail = 0
     timeout_s = 40.0
     announced = False
+    head_logs = 0
     while not STOP:
         c = _cred()
         if not c.get("bot_token"):
-            announced = False
-            time.sleep(15); continue
+            announced = False; time.sleep(15); continue
+        if not _NOTIFIED:
+            _notify_start(); _NOTIFIED = True
         cursor = c.get("cursor", "")
         if not announced:
-            _log("开始轮询: 游标长度=%d base=%s" % (len(cursor), _base_url()))
+            _log("开始轮询: 游标长度=%d base=%s ver=%s/%s" % (len(cursor), _base_url(), VERSION, CLIENT_VER))
             announced = True
-        body = {"get_updates_buf": cursor, "base_info": {"channel_version": VERSION}}
+        body = {"get_updates_buf": cursor, "base_info": _base_info()}
         try:
-            r = httpx.post(_base_url() + "/ilink/bot/getupdates", json=body,
-                           headers=_hdrs(), timeout=timeout_s)
+            r = _CLIENT.post(_base_url() + "/ilink/bot/getupdates",
+                             json=body, headers=_hdrs(), timeout=timeout_s)
             try: d = r.json()
             except Exception: d = {}
-            ret = d.get("ret", d.get("errcode", r.status_code))
-            msgs = d.get("msgs") or []
-            new_cursor = d.get("get_updates_buf") or ""
+            raw_head = json.dumps(d, ensure_ascii=False)[:300] if d else (r.text or "")[:300]
+            _DIAG["last_resp_head"] = raw_head
+            ret, msgs, new_cursor = _parse_ret(d)
             _DIAG["poll_count"] += 1
             _DIAG["last_poll_at"] = time.strftime("%H:%M:%S")
             _DIAG["last_status"] = r.status_code
             _DIAG["last_ret"] = ret
-            lpt = d.get("longpolling_timeout_ms")
+            lpt = d.get("longpolling_timeout_ms") if isinstance(d, dict) else None
             if isinstance(lpt, (int, float)) and lpt > 3000:
                 timeout_s = lpt / 1000.0 + 10.0
-            if r.status_code == 200 and ret == 0:
-                consec_fail = 0
-                if _DIAG.get("last_error"): _log("轮询恢复正常")
-                _DIAG["last_error"] = ""
-                if new_cursor and new_cursor != cursor:
-                    with _LOCK:
-                        c2 = _cred(); c2["cursor"] = new_cursor; _save_cred(c2)
-                if msgs:
-                    _DIAG["msg_count"] += len(msgs)
-                    _log("收到 %d 条消息" % len(msgs))
-                for m in msgs:
-                    try: _handle_msg(m)
-                    except Exception as e:
-                        _log("处理消息异常: %r" % e)
-                time.sleep(0.2); continue
-            consec_fail += 1
-            _DIAG["err_count"] += 1
-            head = json.dumps(d, ensure_ascii=False)[:180] if d else (r.text or "")[:180]
-            _DIAG["last_error"] = "HTTP %s ret=%s" % (r.status_code, ret)
-            _DIAG["last_resp_head"] = head
-            _log("getupdates 异常(第%d次): HTTP %s ret=%s body=%s" % (consec_fail, r.status_code, ret, head))
-            if ret == -14 or d.get("errcode") == -14:
+            if r.status_code != 200:
+                consec_fail += 1; _DIAG["err_count"] += 1
+                _DIAG["last_error"] = "HTTP %s" % r.status_code
+                _log("getupdates HTTP %s body=%s" % (r.status_code, raw_head))
+                _sample(raw_head)
+                time.sleep(30 if consec_fail >= 3 else 2); continue
+            if ret == -14:
                 with _LOCK:
                     c2 = _cred(); c2["expired"] = True; _save_cred(c2)
+                _DIAG["last_error"] = "session expired (-14)"
                 _log("会话过期(-14), 已标记 —— 请重新扫码")
                 time.sleep(60); continue
-            time.sleep(30 if consec_fail >= 3 else 2)
-        except Exception as e:
-            consec_fail += 1
+            if ret not in (0, None, 200):
+                consec_fail += 1; _DIAG["err_count"] += 1
+                _DIAG["last_error"] = "ret=%s" % ret
+                _log("getupdates ret=%s body=%s" % (ret, raw_head))
+                _sample(raw_head)
+                time.sleep(30 if consec_fail >= 3 else 2); continue
+            consec_fail = 0
+            if _DIAG.get("last_error"):
+                _log("轮询恢复正常"); _DIAG["last_error"] = ""
+            if new_cursor and new_cursor != cursor:
+                with _LOCK:
+                    c2 = _cred(); c2["cursor"] = new_cursor; _save_cred(c2)
+            if msgs:
+                _DIAG["msg_count"] += len(msgs)
+                _log("收到 %d 条消息" % len(msgs))
+                for m in msgs:
+                    try: _handle_msg(m)
+                    except Exception as e: _log("处理消息异常: %r" % e)
+                time.sleep(0.2); continue
+            if ret == 0:
+                time.sleep(0.2)          # 官方定义: 长轮询超时空响应 = 正常
+                continue
+            # ret 缺失或 200 且无业务键 → 未知信封, 捕获并节流
             _DIAG["err_count"] += 1
+            _DIAG["last_error"] = "未知信封 ret=%r" % ret
+            if head_logs < 3 or True:
+                head_logs += 1
+                _log("未知响应信封(HTTP %s): %s" % (r.status_code, raw_head))
+            _sample(raw_head)
+            time.sleep(5)
+        except Exception as e:
+            consec_fail += 1; _DIAG["err_count"] += 1
             _DIAG["last_error"] = repr(e)[:120]
             _log("getupdates 网络异常(第%d次): %r" % (consec_fail, e))
             time.sleep(30 if consec_fail >= 3 else 2)
