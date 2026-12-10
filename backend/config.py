@@ -5,12 +5,20 @@ DATA = ROOT / "data"
 for d in ("skills","tasks","history","tasks/logs"):
     (DATA / d).mkdir(parents=True, exist_ok=True)
 _p = ROOT / "config" / "config.yaml"
-_cfg, _models = {}, {}
+_cfg = {}
 if _p.exists():
     _cfg = yaml.safe_load(_p.read_text(encoding="utf-8")) or {}
-_mp = ROOT / "config" / "models.yaml"
-if _mp.exists():
-    _models = yaml.safe_load(_mp.read_text(encoding="utf-8")) or {}
+_mf = ROOT / "config" / "models.yaml"
+_mcache = {"mtime": None, "data": {}}
+def _load_models():
+    try:
+        mt = _mf.stat().st_mtime
+        if mt != _mcache["mtime"]:
+            _mcache["data"] = yaml.safe_load(_mf.read_text(encoding="utf-8")) or {}
+            _mcache["mtime"] = mt
+    except Exception:
+        pass
+    return _mcache["data"]
 def get(path, default=None):
     cur = _cfg
     for k in path.split("."):
@@ -25,8 +33,8 @@ def save(path, value):
     cur[keys[-1]] = value
     if not _p.exists(): _p.write_text("", encoding="utf-8")
     _p.write_text(yaml.dump(_cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
-def models_registry(): return _models.get("models", {})
-def default_model(): return _models.get("default_model", "hunyuan")
+def models_registry(): return _load_models().get("models", {})
+def default_model(): return _load_models().get("default_model", "hunyuan")
 def model_api_key(mid):
     reg = models_registry().get(mid, {})
     v = os.environ.get(reg.get("key_env",""), "")

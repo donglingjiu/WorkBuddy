@@ -13,8 +13,24 @@ def _load():
 def _save(ts):
     TF.parent.mkdir(parents=True, exist_ok=True)
     TF.write_text(json.dumps(ts, ensure_ascii=False, indent=2), encoding="utf-8")
-def list_tasks(): return _load()
-def add_task(name, cron, workspace, prompt, push=None):
+def next_run(tid):
+    try:
+        job = scheduler.get_job(tid)
+        if job and job.next_run_time:
+            return job.next_run_time.strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        pass
+    return None
+def list_tasks():
+    out = []
+    for t in _load():
+        t2 = dict(t)
+        t2["model"] = t.get("model") or ""
+        t2["model_effective"] = t2["model"] or cfg.default_model()
+        t2["next_run"] = next_run(t["id"])
+        out.append(t2)
+    return out
+def add_task(name, cron, workspace, prompt, push=None, model=""):
     errors = []
     if not name or not name.strip(): errors.append("任务名不能为空")
     if not prompt or not prompt.strip(): errors.append("任务指令不能为空")
@@ -26,7 +42,8 @@ def add_task(name, cron, workspace, prompt, push=None):
     except Exception:
         raise ValueError("Cron 表达式无效: %s （格式: 分 时 日 月 周，示例 */10 * * * * 表示每10分钟）" % cron)
     t = {"id": "task_%d" % int(datetime.now().timestamp()), "name": name.strip(), "cron": cron,
-         "workspace": workspace.strip(), "prompt": prompt.strip(), "push_channel": push or ["desktop"],
+         "workspace": workspace.strip(), "prompt": prompt.strip(),
+         "model": (model or "").strip(), "push_channel": push or ["desktop"],
          "enabled": True, "last_run": None, "last_status": None, "last_message": None}
     ts = _load(); ts.append(t); _save(ts); _sched(t); return t
 def update_task(tid, **kw):
@@ -43,8 +60,11 @@ def _resched(t):
     _sched(t)
 def _sched(t):
     if not t.get("enabled"): return
-    scheduler.add_job(run_task, CronTrigger.from_crontab(t["cron"], timezone="Asia/Shanghai"),
-                      args=[t["id"]], id=t["id"], max_instances=1, coalesce=True)
+    try:
+        scheduler.add_job(run_task, CronTrigger.from_crontab(t["cron"], timezone="Asia/Shanghai"),
+                          args=[t["id"]], id=t["id"], max_instances=1, coalesce=True)
+    except Exception:
+        pass
 def _brief(line):
     try:
         d = json.loads(line.split("] ", 1)[1])
@@ -64,9 +84,10 @@ async def run_task(tid, manual=True):
     t = next((x for x in _load() if x["id"] == tid), None)
     if not t: return
     ws = Path(t["workspace"]); ws.mkdir(parents=True, exist_ok=True)
+    mid = t.get("model") or cfg.default_model()
     logs = []
     def emit(e, p): logs.append("[%s] %s" % (e, json.dumps(p, ensure_ascii=False)[:400]))
-    s = AgentSession(emit, ws, cfg.default_model(), "craft")
+    s = AgentSession(emit, ws, mid, "craft")
     await s.run(t["prompt"])
     aborted = any(l.startswith("[agent.aborted]") for l in logs)
     err = next((l for l in logs if l.startswith("[agent.error]")), None)
@@ -83,6 +104,9 @@ async def run_task(tid, manual=True):
                 last_status=status, last_message=message)
     tail = "完成 ✓ %s" % message if ok else ("已被中止" if aborted else message)
     await push_all("WorkBuddy 定时任务【%s】" % t["name"], tail, t.get("push_channel", ["desktop"]))
-def start(): scheduler.start()
+def start():
+    scheduler.start()
+    for t in _load():
+        _sched(t)
 def shutdown():
     if scheduler.running: scheduler.shutdown(wait=False)

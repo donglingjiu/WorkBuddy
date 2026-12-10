@@ -19,7 +19,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.0.8"}
+async def health(): return {"status": "ok", "version": "1.0.9"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -108,7 +108,7 @@ async def get_tasks(): return sch.list_tasks()
 @router.post("/tasks")
 async def add_task(inp: TaskIn):
     try:
-        return sch.add_task(inp.name, inp.cron, inp.workspace, inp.prompt, inp.push_channel)
+        return sch.add_task(inp.name, inp.cron, inp.workspace, inp.prompt, inp.push_channel, inp.model)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 @router.get("/tasks/{tid}/logs")

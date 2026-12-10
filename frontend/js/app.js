@@ -135,6 +135,7 @@ async function loadModels(){
   const opts = l.map(m => '<option value="' + m.id + '">' + m.name + (m.configured ? " ✓" : " (未配Key)") + '</option>').join("");
   $("#model-select").innerHTML = opts;
   $("#cfg-model").innerHTML = opts;
+  $("#tk-model").innerHTML = '<option value="">跟随默认</option>' + opts;
   const saved = localStorage.getItem("wb_model");
   const sel = (saved && l.find(m => m.id === saved && m.configured)) ||
               l.find(m => m.id === def && m.configured) ||
@@ -191,7 +192,7 @@ async function loadTasks(){
   $("#task-list").innerHTML = l.map(t => {
     const stColor = t.last_status === "success" ? "var(--ok)" : t.last_status === "aborted" ? "var(--warn)" : t.last_status ? "var(--danger)" : "var(--ink2)";
     return '<div class="card"><h4>⏰ ' + esc(t.name) + " " + (t.enabled ? "🟢" : "⏸") + '</h4>' +
-    '<div class="meta">Cron: <code>' + esc(t.cron) + '</code> · 空间: ' + esc(t.workspace) + '<br>' +
+    '<div class="meta">Cron: <code>' + esc(t.cron) + '</code> · 空间: ' + esc(t.workspace) + ' · 模型: ' + esc(t.model_effective || "默认") + (t.next_run ? ' · 下次: ' + esc(t.next_run) : '') + '<br>' +
     '上次: ' + esc(t.last_run || "未运行") + ' <span style="color:' + stColor + '">(' + esc(t.last_status || "-") + ')</span>' +
     (t.last_message ? '<br>结果: ' + esc(t.last_message) : "") + '</div>' +
     '<div class="actions"><button class="ghost" onclick="runTask(\'' + t.id + '\')">立即运行</button>' +
@@ -215,7 +216,7 @@ $("#btn-task-add").onclick = async () => {
     return;
   }
   const res = await fetch("/api/tasks", {method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({name: name, cron: cron, workspace: ws2, prompt: prompt,
+    body: JSON.stringify({name: name, cron: cron, workspace: ws2, prompt: prompt, model: $(`#tk-model`).value,
       push_channel: (["desktop","wecom","feishu","dingtalk"].filter(k => $( "#tk-" + (k === "desktop" ? "desktop" : k)).checked))})});
   if(!res.ok){
     const e = await res.json().catch(() => ({}));
