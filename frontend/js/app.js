@@ -235,7 +235,18 @@ window.viewLog = async id => {
     const r = await fetch("/api/tasks/" + id + "/logs");
     if(!r.ok){ alert("获取日志失败: HTTP " + r.status); return; }
     const d = await r.json();
-    $("#preview-box").innerHTML = "<h4>📜 最近一次运行日志</h4><pre class='mono' style='max-height:60vh'>" + esc(d.log || "暂无") + "</pre>";
+    const stc = s => s === "success" ? "var(--ok)" : s === "aborted" ? "var(--warn)" : "var(--danger)";
+    let html = "<h4>📜 运行历史（最近 " + (d.runs || []).length + " 次，新→旧）</h4>";
+    (d.runs || []).forEach(run => {
+      html += '<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px">' +
+        '<span style="min-width:150px;color:var(--ink2)">' + esc(run.time) + '</span>' +
+        '<span style="min-width:76px;color:' + stc(run.status) + ';font-weight:600">' + esc(run.status) + '</span>' +
+        '<span style="flex:1">' + esc(run.message || "") +
+        (run.cmds ? ' <span style="color:var(--ink2)">· ' + run.cmds + ' 条命令</span>' : '') + '</span></div>';
+    });
+    if(!(d.runs || []).length) html += '<div class="meta">暂无运行记录，先点「立即运行」</div>';
+    html += "<h4 style='margin-top:14px'>📄 最近一次完整日志</h4><pre class='mono' style='max-height:40vh'>" + esc(d.log || "") + "</pre>";
+    $("#preview-box").innerHTML = html;
     switchTab("preview");
   } catch(e) { alert("获取日志异常: " + e.message); }
 };

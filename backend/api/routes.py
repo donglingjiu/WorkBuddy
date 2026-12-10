@@ -19,7 +19,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.1.0"}
+async def health(): return {"status": "ok", "version": "1.1.1"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -113,7 +113,7 @@ async def add_task(inp: TaskIn):
         raise HTTPException(status_code=400, detail=str(e))
 @router.get("/tasks/{tid}/logs")
 async def task_logs(tid: str):
-    return {"log": sch.recent_log(tid)}
+    return {"log": sch.recent_log(tid), "runs": sch.runs_history(tid)}
 @router.put("/tasks/{tid}")
 async def toggle_task(tid: str, enabled: bool): return sch.update_task(tid, enabled=enabled)
 @router.delete("/tasks/{tid}")

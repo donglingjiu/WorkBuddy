@@ -105,6 +105,35 @@ async def run_task(tid, manual=True):
                 last_status=status, last_message=message)
     tail = "完成 ✓ %s" % message if ok else ("已被中止" if aborted else message)
     await push_all("WorkBuddy 定时任务【%s】" % t["name"], tail, t.get("push_channel", ["desktop"]))
+def runs_history(tid, limit=20):
+    try:
+        files = sorted(LOG.glob(tid + "_*.log"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
+    except Exception:
+        return []
+    out = []
+    for f in files:
+        stem = f.stem[len(tid) + 1:] if f.stem.startswith(tid + "_") else f.stem
+        try:
+            ts = datetime.strptime(stem, "%Y%m%d_%H%M%S").strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            ts = stem
+        try:
+            lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        except Exception:
+            lines = []
+        aborted = any(l.startswith("[agent.aborted]") for l in lines)
+        err = next((l for l in lines if l.startswith("[agent.error]")), None)
+        fin = next((l for l in lines if l.startswith("[agent.final]")), None)
+        ok = bool(fin) and not aborted
+        status = "aborted" if aborted else ("success" if ok else "check_log")
+        if ok: message = _brief(fin)
+        elif aborted: message = "任务被用户中止"
+        elif err: message = "失败: " + _brief(err)
+        else: message = "未捕获完成信号"
+        cmds = sum(1 for l in lines if l.startswith("[cmd.done]"))
+        out.append({"time": ts, "status": status, "message": message, "cmds": cmds})
+    return out
+
 def start():
     scheduler.start()
     for t in _load():
