@@ -15,9 +15,19 @@ def _save(ts):
     TF.write_text(json.dumps(ts, ensure_ascii=False, indent=2), encoding="utf-8")
 def list_tasks(): return _load()
 def add_task(name, cron, workspace, prompt, push=None):
-    t = {"id": "task_%d" % int(datetime.now().timestamp()), "name": name, "cron": cron,
-         "workspace": workspace, "prompt": prompt, "push_channel": push or ["desktop"],
-         "enabled": True, "last_run": None, "last_status": None}
+    errors = []
+    if not name or not name.strip(): errors.append("任务名不能为空")
+    if not prompt or not prompt.strip(): errors.append("任务指令不能为空")
+    if not workspace or not workspace.strip(): errors.append("工作空间不能为空")
+    if errors: raise ValueError("；".join(errors))
+    cron = cron.strip()
+    try:
+        CronTrigger.from_crontab(cron, timezone="Asia/Shanghai")
+    except Exception:
+        raise ValueError("Cron 表达式无效: %s （格式: 分 时 日 月 周，示例 */10 * * * * 表示每10分钟）" % cron)
+    t = {"id": "task_%d" % int(datetime.now().timestamp()), "name": name.strip(), "cron": cron,
+         "workspace": workspace.strip(), "prompt": prompt.strip(), "push_channel": push or ["desktop"],
+         "enabled": True, "last_run": None, "last_status": None, "last_message": None}
     ts = _load(); ts.append(t); _save(ts); _sched(t); return t
 def update_task(tid, **kw):
     ts = _load()
@@ -35,6 +45,19 @@ def _sched(t):
     if not t.get("enabled"): return
     scheduler.add_job(run_task, CronTrigger.from_crontab(t["cron"], timezone="Asia/Shanghai"),
                       args=[t["id"]], id=t["id"], max_instances=1, coalesce=True)
+def _brief(line):
+    try:
+        d = json.loads(line.split("] ", 1)[1])
+        return (d.get("text") or d.get("message") or d.get("summary") or "")[:120]
+    except Exception:
+        return line[:120]
+def recent_log(tid, limit=8000):
+    try:
+        files = sorted(LOG.glob(tid + "_*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+    except Exception:
+        return "（读取日志目录异常）"
+    if not files: return "（暂无运行日志，先点「立即运行」生成一次）"
+    return files[0].read_text(encoding="utf-8", errors="replace")[-limit:]
 async def run_task(tid, manual=True):
     from backend.agent.core import AgentSession
     from backend.connectors.notify import push_all
@@ -46,12 +69,19 @@ async def run_task(tid, manual=True):
     s = AgentSession(emit, ws, cfg.default_model(), "craft")
     await s.run(t["prompt"])
     aborted = any(l.startswith("[agent.aborted]") for l in logs)
-    ok = any(l.startswith("[agent.final]") for l in logs) and not aborted
+    err = next((l for l in logs if l.startswith("[agent.error]")), None)
+    fin = next((l for l in logs if l.startswith("[agent.final]")), None)
+    ok = bool(fin) and not aborted
     status = "aborted" if aborted else ("success" if ok else "check_log")
+    if ok: message = _brief(fin)
+    elif aborted: message = "任务被用户中止"
+    elif err: message = "失败: " + _brief(err)
+    else: message = "未捕获完成信号，查看日志"
     f = LOG / ("%s_%s.log" % (tid, datetime.now().strftime("%Y%m%d_%H%M%S")))
     f.write_text("\n".join(logs), encoding="utf-8")
-    update_task(tid, last_run=datetime.now().isoformat(timespec="seconds"), last_status=status)
-    tail = "完成 ✓" if ok else ("已被中止" if aborted else "异常结束，查日志: %s" % f)
+    update_task(tid, last_run=datetime.now().isoformat(timespec="seconds"),
+                last_status=status, last_message=message)
+    tail = "完成 ✓ %s" % message if ok else ("已被中止" if aborted else message)
     await push_all("WorkBuddy 定时任务【%s】" % t["name"], tail, t.get("push_channel", ["desktop"]))
 def start(): scheduler.start()
 def shutdown():

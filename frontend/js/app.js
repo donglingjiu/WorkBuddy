@@ -217,9 +217,13 @@ $("#btn-task-add").onclick = async () => {
 };
 window.runTask = async id => { await fetch("/api/tasks/" + id + "/run", {method:"POST"}); alert("已触发，稍后刷新查看结果"); setTimeout(loadTasks, 3000); };
 window.viewLog = async id => {
-  const r = await fetch("/api/tasks/" + id + "/logs").then(x => x.json());
-  $("#preview-box").innerHTML = "<h4>📜 最近一次运行日志</h4><pre class='mono' style='max-height:60vh'>" + esc(r.log || "暂无") + "</pre>";
-  switchTab("preview");
+  try {
+    const r = await fetch("/api/tasks/" + id + "/logs");
+    if(!r.ok){ alert("获取日志失败: HTTP " + r.status); return; }
+    const d = await r.json();
+    $("#preview-box").innerHTML = "<h4>📜 最近一次运行日志</h4><pre class='mono' style='max-height:60vh'>" + esc(d.log || "暂无") + "</pre>";
+    switchTab("preview");
+  } catch(e) { alert("获取日志异常: " + e.message); }
 };
 window.togTask = async (id, en) => { await fetch("/api/tasks/" + id + "?enabled=" + en, {method:"PUT"}); loadTasks(); };
 window.delTask = async id => { await fetch("/api/tasks/" + id, {method:"DELETE"}); loadTasks(); };
