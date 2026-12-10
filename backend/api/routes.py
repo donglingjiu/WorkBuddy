@@ -1,4 +1,4 @@
-import asyncio, time
+import asyncio, json, time
 from pathlib import Path
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.responses import FileResponse
@@ -32,7 +32,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.2.3"}
+async def health(): return {"status": "ok", "version": "1.3.0"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -98,6 +98,54 @@ async def ws_ep(ws: WebSocket):
         pass
     except Exception:
         pass
+@router.get("/sessions")
+async def sessions_list():
+    hdir = cfg.DATA / "history"
+    out = []
+    try:
+        files = sorted(hdir.glob("s_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:20]
+    except Exception:
+        files = []
+    for f in files:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            hist = d.get("history", [])
+            first = next((m.get("content", "") for m in hist if m.get("role") == "user"), "")
+            out.append({"sid": f.stem, "workspace": d.get("workspace", ""),
+                        "model": d.get("model", ""), "preview": first[:60],
+                        "count": len(hist), "mtime": int(f.stat().st_mtime)})
+        except Exception:
+            continue
+    return {"items": out}
+@router.get("/sessions/{sid}")
+async def session_detail(sid: str):
+    f = cfg.DATA / "history" / (sid + ".json")
+    if not f.exists():
+        raise HTTPException(status_code=404, detail="会话不存在")
+    d = json.loads(f.read_text(encoding="utf-8"))
+    from backend.agent.core import extract_json
+    msgs = []
+    for m in d.get("history", []):
+        c = m.get("content", "")
+        if m.get("role") == "user":
+            msgs.append({"role": "user", "text": c})
+        else:
+            o = extract_json(c)
+            if o and o.get("action") == "finish" and o.get("summary"):
+                msgs.append({"role": "agent", "text": "✅ " + str(o.get("summary"))})
+            elif o and o.get("action") == "ask" and o.get("question"):
+                msgs.append({"role": "agent", "text": "❓ " + str(o.get("question"))})
+    return {"sid": sid, "workspace": d.get("workspace", ""), "model": d.get("model", ""), "msgs": msgs}
+@router.delete("/sessions/{sid}")
+async def session_delete(sid: str):
+    s = _sessions.get(sid)
+    if s and s.running:
+        raise HTTPException(status_code=409, detail="会话正在执行任务，请先中止再删除")
+    f = cfg.DATA / "history" / (sid + ".json")
+    if f.exists(): f.unlink()
+    _sessions.pop(sid, None)
+    if sid in _order: _order.remove(sid)
+    return {"ok": True}
 @router.get("/files/list")
 async def files_list(path: str = "."):
     root = Path(path)

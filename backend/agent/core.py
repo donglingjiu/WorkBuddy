@@ -44,6 +44,13 @@ class AgentSession:
         self.approved_once = set(); self.full_access = False
         self.session_id = session_id or ("s_%d" % int(time.time()*1000))
         self._hist_dir = cfg.DATA / "history"; self._hist_dir.mkdir(parents=True, exist_ok=True)
+        _hf = self._hist_dir / (self.session_id + ".json")
+        if _hf.exists():
+            try:
+                _d = json.loads(_hf.read_text(encoding="utf-8"))
+                self.history = _d.get("history", [])[-60:]
+            except Exception:
+                pass
     def _sys(self):
         sk = SK.render_for_prompt()
         sb = ("\n## 已加载技能(按需遵循)\n" + sk) if sk else ""
@@ -124,7 +131,7 @@ class AgentSession:
         if ok and remember: self.approved_once.add(entry["cmd"])
         if not entry["fut"].done(): entry["fut"].set_result(ok)
     async def run(self, text):
-        self.running = True; self.aborted = False
+        self.running = True; self.aborted = False; self.steps = 0
         try:
             if self.mode == "ask": await self._ask(text)
             elif self.mode == "plan": await self._plan(text)

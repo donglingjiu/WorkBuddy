@@ -268,7 +268,41 @@ $$(".nav-item").forEach(b => b.onclick = () => {
   $("#panel-" + b.dataset.panel).classList.add("active");
   if(b.dataset.panel === "tasks") loadTasks();
   if(b.dataset.panel === "skills") loadSkills();
+  if(b.dataset.panel === "sessions") loadSessions();
 });
+async function loadSessions(){
+  try{
+    const r = await fetch("/api/sessions").then(x => x.json());
+    const items = r.items || [];
+    $("#session-list").innerHTML = items.length ? items.map(s =>
+      '<div class="card"><div class="si-head"><b>' + esc((s.workspace || "").split(/[\\/]/).pop() || "未知空间") + '</b>' +
+      '<span class="meta">' + new Date(s.mtime * 1000).toLocaleString() + ' · ' + s.count + ' 条记录</span></div>' +
+      '<div class="si-preview">' + esc(s.preview || "（无文本）") + '</div>' +
+      '<div class="actions"><button class="ghost" onclick="restoreSession(\'' + s.sid + '\')">恢复</button>' +
+      '<button class="danger" onclick="delSession(\'' + s.sid + '\')">删除</button></div></div>'
+    ).join("") : '<div class="meta">暂无历史会话——完成一次任务后回来看</div>';
+  }catch(e){ $("#session-list").innerHTML = '<div class="meta">加载失败: ' + esc(e.message) + '</div>'; }
+}
+window.restoreSession = async function(id){
+  try{
+    const r = await fetch("/api/sessions/" + id).then(x => x.json());
+    sid = id;
+    $("#chat").innerHTML = ""; log = []; $("#change-log").innerHTML = "";
+    if(r.workspace){ $("#workspace-input").value = r.workspace; localStorage.setItem("wb_ws", r.workspace); }
+    msg("sys", "🗂 已恢复会话 " + id + "（" + (r.msgs || []).length + " 条可见记录，上下文已接回）");
+    (r.msgs || []).forEach(m => msg(m.role === "user" ? "user" : "agent", m.text));
+    $$(".nav-item").forEach(x => x.classList.remove("active"));
+    $$(".panel").forEach(p => p.classList.remove("active"));
+    $("#panel-work").classList.add("active");
+    document.querySelector('[data-panel="work"]').classList.add("active");
+  }catch(e){ alert("恢复失败: " + e.message); }
+};
+window.delSession = async function(id){
+  if(!confirm("删除该会话历史？此操作不可撤销")) return;
+  const r = await fetch("/api/sessions/" + id, {method: "DELETE"});
+  if(!r.ok){ const e = await r.json().catch(() => ({})); alert("删除失败: " + (e.detail || r.status)); return; }
+  loadSessions();
+};
 (async function init(){
   $("#workspace-input").value = localStorage.getItem("wb_ws") || "";
   $("#workspace-input").onchange = () => localStorage.setItem("wb_ws", $("#workspace-input").value);

@@ -9,7 +9,7 @@
 <body>
 <div id="app">
 <header id="topbar">
-  <div class="logo"><span class="logo-dot"></span>WorkBuddy <small>v1.2.3</small></div>
+  <div class="logo"><span class="logo-dot"></span>WorkBuddy <small>v1.3.0</small></div>
   <div class="top-right">
     <span id="conn-dot" class="dot off"></span><span id="conn-text">连接中…</span>
     <button id="btn-env" class="ghost">环境探测</button>
@@ -19,6 +19,7 @@
 <aside id="sidebar">
   <nav>
     <button class="nav-item active" data-panel="work">💬 工作台</button>
+    <button class="nav-item" data-panel="sessions">🗂 会话</button>
     <button class="nav-item" data-panel="tasks">⏰ 定时任务</button>
     <button class="nav-item" data-panel="skills">🧩 技能库</button>
     <button class="nav-item" data-panel="notify">🔗 连接器</button>
@@ -49,6 +50,10 @@
       <button id="btn-send" class="primary">发送 ▶</button>
     </div>
   </div>
+</section>
+<section class="panel" id="panel-sessions">
+  <h2>会话历史 <small>点击恢复上下文继续对话</small></h2>
+  <div id="session-list"></div>
 </section>
 <section class="panel" id="panel-tasks">
   <h2>定时任务</h2>
