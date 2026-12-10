@@ -56,7 +56,11 @@ class AgentSession:
                        capture_output=True, timeout=10)
             except Exception: pass
         self._procs.clear()
-        self.emit("agent.final", {"text": "任务已被用户中止，正在运行的命令已终止。"})
+        for aid, fut in list(self.approvals.items()):
+            if fut and not fut.done():
+                fut.set_result(False)
+        self.approvals.clear()
+        self.emit("agent.aborted", {"text": "任务已被用户中止，正在运行的命令已终止。"})
     async def _execute(self, shell, command):
         v = safety.classify(command, shell)
         if v["risk"] == "blocked":
@@ -149,4 +153,5 @@ class AgentSession:
             obs = await self._execute(o.get("shell", "powershell"), o["command"])
             self._persist()
             note = "命令执行结果：\n%s\n\n请继续输出下一个JSON；若任务已完成请 finish。" % obs
-        self.emit("agent.final", {"text": "已达最大步数(%d)或任务已中止。" % mx})
+        if not self.aborted:
+            self.emit("agent.final", {"text": "已达最大步数(%d)，任务结束。" % mx})

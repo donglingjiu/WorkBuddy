@@ -3,3 +3,4 @@ data/
 __pycache__/
 *.pyc
 config/config.yaml
+all_code.txt

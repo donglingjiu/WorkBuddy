@@ -31,6 +31,14 @@ def model_api_key(mid):
     reg = models_registry().get(mid, {})
     v = os.environ.get(reg.get("key_env",""), "")
     if v: return v
-    return (get("api_keys") or {}).get(mid, "")
+    k = (get("api_keys") or {}).get(mid, "")
+    if k: return k
+    env_name = reg.get("key_env", "")
+    if env_name:
+        keys = get("api_keys") or {}
+        for oid, oreg in models_registry().items():
+            if oreg.get("key_env") == env_name and keys.get(oid):
+                return keys[oid]
+    return ""
 def set_model_api_key(mid, key):
     keys = get("api_keys") or {}; keys[mid] = key; save("api_keys", keys)

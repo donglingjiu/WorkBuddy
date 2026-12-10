@@ -45,13 +45,14 @@ async def run_task(tid, manual=True):
     def emit(e, p): logs.append("[%s] %s" % (e, json.dumps(p, ensure_ascii=False)[:400]))
     s = AgentSession(emit, ws, cfg.default_model(), "craft")
     await s.run(t["prompt"])
-    ok = any(l.startswith("[agent.final]") for l in logs)
+    aborted = any(l.startswith("[agent.aborted]") for l in logs)
+    ok = any(l.startswith("[agent.final]") for l in logs) and not aborted
+    status = "aborted" if aborted else ("success" if ok else "check_log")
     f = LOG / ("%s_%s.log" % (tid, datetime.now().strftime("%Y%m%d_%H%M%S")))
     f.write_text("\n".join(logs), encoding="utf-8")
-    update_task(tid, last_run=datetime.now().isoformat(timespec="seconds"),
-                last_status="success" if ok else "check_log")
-    await push_all("WorkBuddy 定时任务【%s】" % t["name"],
-                   "完成 ✓" if ok else "已结束，查日志: %s" % f, t.get("push_channel", ["desktop"]))
+    update_task(tid, last_run=datetime.now().isoformat(timespec="seconds"), last_status=status)
+    tail = "完成 ✓" if ok else ("已被中止" if aborted else "异常结束，查日志: %s" % f)
+    await push_all("WorkBuddy 定时任务【%s】" % t["name"], tail, t.get("push_channel", ["desktop"]))
 def start(): scheduler.start()
 def shutdown():
     if scheduler.running: scheduler.shutdown(wait=False)

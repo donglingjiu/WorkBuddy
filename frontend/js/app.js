@@ -33,7 +33,7 @@ function handle(ev){
       $("#modal").hidden = false; break;
     case "plan.ready": renderPlan(ev.steps); break;
     case "agent.ask": flush(); msg("agent", "❓ " + ev.question); $("#btn-abort").hidden = true; break;
-    case "agent.final": flush(); msg("agent", "✅ " + ev.text); $("#btn-abort").hidden = true; break;
+    case "agent.aborted": flush(); msg("agent", "⛔ " + ev.text); $("#btn-abort").hidden = true; break; case "agent.final": flush(); msg("agent", "✅ " + ev.text); $("#btn-abort").hidden = true; break;
     case "agent.error": flush(); msg("agent", "❌ " + ev.message); $("#btn-abort").hidden = true; break;
     case "agent.idle": $("#btn-abort").hidden = true; tree(); break;
     case "skill.saved": msg("sys", "🧩 技能已沉淀: " + ev.name); loadSkills(); break;
