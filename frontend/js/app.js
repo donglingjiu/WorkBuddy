@@ -389,7 +389,7 @@ window.fetch = async function(url, opts){
 })();
 // ===== v1.5.0-p2 微信 iLink 绑定卡 v2：三策略定位+重试+重渲染守护 =====
 (function ilinkCard2(){
-  let tries = 0;
+  let tries = 0; let ilGen = 0;
   function findPanel(){
     let nav = [...document.querySelectorAll('.nav-item')].find(b => /连接器/.test(b.textContent || ''));
     if(!nav) nav = [...document.querySelectorAll('.nav-item')].find(b => /connect|webhook/i.test(b.dataset.panel || ''));
@@ -429,7 +429,9 @@ window.fetch = async function(url, opts){
       try{
         const s = await fetch('/api/connectors/ilink/state').then(x => x.json());
         if(s.bound && !s.expired){
-          stEl.innerHTML = '🟢 已绑定 ' + (s.bot_id || '') + ' · 最近入站: ' + (s.last_msg_at || '尚未收到(发 ping 激活)');
+          const dg = s.diag || {};
+          const pl = dg.last_poll_at ? ('轮询 ' + dg.last_poll_at + ' · 收' + (dg.msg_count || 0) + '条' + (dg.err_count ? (' · ⚠️异常' + dg.err_count + '次: ' + String(dg.last_error || dg.last_ret || '').slice(0, 70)) : ' · 正常')) : '轮询未运行';
+          stEl.innerHTML = '🟢 已绑定 ' + (s.bot_id || '') + ' · 最近入站: ' + (s.last_msg_at || '尚未收到(发 ping 激活)') + '<br><span style="opacity:.72">' + pl + '</span>';
           qrBox.hidden = true;
         } else if(s.bound){
           stEl.textContent = '🟡 已绑定但会话过期 —— 请重新扫码，或给 bot 发消息尝试恢复';
@@ -444,10 +446,11 @@ window.fetch = async function(url, opts){
         if(r.detail){ alert(r.detail); return; }
         qrImg.src = 'data:image/png;base64,' + r.qr_png;
         qrBox.hidden = false; stEl.textContent = '⏳ 等待扫码…';
-        const token = r.qrcode;
+        const myGen = ++ilGen; const token = r.qrcode;
         clearTimeout(pollTimer);
         const loop = async () => {
           try{
+            if(myGen !== ilGen) return; // 解绑/重绑后终止旧扫码轮询
             const p = await fetch('/api/connectors/ilink/poll?qrcode=' + encodeURIComponent(token)).then(x => x.json());
             if(p.status === 'confirmed'){ stEl.textContent = '✅ 绑定成功！请在微信里给 bot 发一条「ping」激活会话'; qrBox.hidden = true; refresh(); return; }
             if(p.status === 'expired'){ stEl.textContent = '⚠️ 二维码已过期，请重新点「扫码绑定」'; qrBox.hidden = true; return; }
@@ -469,10 +472,19 @@ window.fetch = async function(url, opts){
     };
     div.querySelector('.il-unbind').onclick = async () => {
       if(!confirm('解绑后需重新扫码，确认？')) return;
-      await fetch('/api/connectors/ilink', {method:'DELETE'});
+      ilGen++;
+      try{
+        const ctl = new AbortController();
+        const tid = setTimeout(() => ctl.abort(), 10000);
+        const r = await fetch('/api/connectors/ilink', {method:'DELETE', signal: ctl.signal});
+        clearTimeout(tid);
+        if(!r.ok){ const d = await r.json().catch(() => ({})); alert('解绑失败 HTTP ' + r.status + ': ' + (d.detail || '详见后端终端日志')); }
+        else { const d = await r.json().catch(() => ({})); if(d.state && d.state.bound) alert('服务端仍报告已绑定 —— 请把后端终端日志贴回'); }
+      }catch(e){ alert('解绑请求异常(超时/网络): ' + e.message); }
       refresh();
     };
     refresh();
+    setInterval(refresh, 15000);
   }
   window.__ilinkDiag = function(){
     const p = findPanel();
