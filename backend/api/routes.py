@@ -32,7 +32,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.3.0"}
+async def health(): return {"status": "ok", "version": "1.4.0"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -189,6 +189,19 @@ async def add_task(inp: TaskIn):
         return sch.add_task(inp.name, inp.cron, inp.workspace, inp.prompt, inp.push_channel, inp.model)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+class TaskEdit(BaseModel):
+    name: str; cron: str; workspace: str; prompt: str
+    model: str = ""
+    push_channel: list = ["desktop"]
+@router.put("/tasks/{tid}/edit")
+async def edit_task_ep(tid: str, inp: TaskEdit):
+    try:
+        t = sch.edit_task(tid, name=inp.name, cron=inp.cron, workspace=inp.workspace,
+                          prompt=inp.prompt, model=inp.model, push_channel=inp.push_channel)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if t is None: raise HTTPException(status_code=404, detail="任务不存在")
+    return t
 @router.get("/tasks/{tid}/logs")
 async def task_logs(tid: str):
     return {"log": sch.recent_log(tid), "runs": sch.runs_history(tid)}

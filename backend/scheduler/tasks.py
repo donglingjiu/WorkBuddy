@@ -105,6 +105,24 @@ async def run_task(tid, manual=True):
                 last_status=status, last_message=message)
     tail = "完成 ✓ %s" % message if ok else ("已被中止" if aborted else message)
     await push_all("WorkBuddy 定时任务【%s】" % t["name"], tail, t.get("push_channel", ["desktop"]))
+def edit_task(tid, **kw):
+    ts = _load()
+    for t in ts:
+        if t["id"] == tid:
+            if "cron" in kw:
+                cron = (kw["cron"] or "").strip()
+                try:
+                    CronTrigger.from_crontab(cron, timezone="Asia/Shanghai")
+                except Exception:
+                    raise ValueError("Cron 表达式无效: %s （格式: 分 时 日 月 周）" % cron)
+                kw["cron"] = cron
+            for f in ("name", "prompt", "workspace"):
+                if f in kw and not (kw[f] or "").strip():
+                    raise ValueError("%s 不能为空" % f)
+                if f in kw: kw[f] = kw[f].strip()
+            t.update(kw); _save(ts); _resched(t); return t
+    return None
+
 def runs_history(tid, limit=20):
     try:
         files = sorted(LOG.glob(tid + "_*.log"), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]

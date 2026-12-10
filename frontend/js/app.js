@@ -309,3 +309,63 @@ window.delSession = async function(id){
   ["wecom","feishu","dingtalk"].forEach(k => $("#nf-" + k).value = localStorage.getItem("wb_" + k) || "");
   await loadModels(); await tree(); connect();
 })();
+// ===== v1.4.0 任务编辑（DOM 注入式，不侵入原有代码） =====
+let editTaskId = null;
+function setSubmitLabel(){
+  const sb = [...document.querySelectorAll('#panel-tasks button')].find(b => b.type === 'submit' || /创建|保存|添加任务/.test(b.textContent));
+  if(sb) sb.textContent = editTaskId ? '💾 保存修改' : '➕ 创建任务';
+}
+window.editTaskFromCard = function(btn){
+  const card = btn.closest('.card');
+  if(!card){ alert('定位任务卡片失败'); return; }
+  const m = card.innerHTML.match(/(?:delTask|viewLog|runTask)\('([^']+)'\)/);
+  if(!m){ alert('未找到任务ID'); return; }
+  _editLoad(m[1]);
+};
+window._editLoad = async function(tid){
+  try{
+    const list = await fetch('/api/tasks').then(x => x.json());
+    const t = (list.items || list).find(x => x.id === tid);
+    if(!t){ alert('未找到任务 ' + tid); return; }
+    editTaskId = t.id;
+    const setv = (sel, v) => { const e = document.querySelector(sel); if(e) e.value = v; };
+    setv('#tk-name', t.name); setv('#tk-cron', t.cron);
+    setv('#tk-workspace', t.workspace); setv('#tk-prompt', t.prompt);
+    setv('#tk-model', t.model || '');
+    setSubmitLabel();
+    if(typeof msg === 'function') msg('sys', '✏️ 已进入编辑模式：修改后点「保存修改」提交（Cron 会重新校验并重新调度）');
+    document.querySelectorAll('.nav-item').forEach(x => x.classList.toggle('active', x.dataset.panel === 'tasks'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-tasks'));
+    const inp = document.querySelector('#tk-name'); if(inp) inp.focus();
+  }catch(e){ alert('载入任务失败: ' + e.message); }
+};
+window.exitEdit = function(){
+  editTaskId = null; setSubmitLabel();
+  if(typeof msg === 'function') msg('sys', '✅ 已退出编辑模式');
+};
+const _origFetch = window.fetch;
+window.fetch = async function(url, opts){
+  let u = String(url);
+  if(editTaskId && opts && opts.method === 'POST' && u.endsWith('/api/tasks')){
+    u = '/api/tasks/' + editTaskId + '/edit';
+    opts = Object.assign({}, opts, {method: 'PUT'});
+  }
+  const r = await _origFetch.call(this, u, opts);
+  try{ if(opts && opts.method === 'PUT' && u.indexOf('/edit') >= 0 && r.ok) exitEdit(); }catch(e){}
+  return r;
+};
+(function setupTaskEditObserver(){
+  const tp = document.getElementById('panel-tasks');
+  if(!tp){ document.addEventListener('DOMContentLoaded', setupTaskEditObserver); return; }
+  new MutationObserver(() => {
+    tp.querySelectorAll('.card').forEach(c => {
+      if(!c.querySelector('.edit-btn')){
+        const b = document.createElement('button');
+        b.className = 'ghost edit-btn'; b.textContent = '编辑';
+        b.onclick = () => editTaskFromCard(b);
+        const acts = c.querySelector('.actions') || c;
+        acts.appendChild(b);
+      }
+    });
+  }).observe(tp, {childList: true, subtree: true});
+})();
