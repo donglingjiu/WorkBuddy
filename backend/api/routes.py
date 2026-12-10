@@ -32,7 +32,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.2.0"}
+async def health(): return {"status": "ok", "version": "1.2.1"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -67,6 +67,10 @@ async def ws_ep(ws: WebSocket):
             if c == "chat":
                 sid = d.get("session_id") or ("s_%d" % int(time.time()*1000))
                 s = _sessions.get(sid)
+                if s is not None and s.running and s.aborted:
+                    for _ in range(20):
+                        await asyncio.sleep(0.25)
+                        if not s.running: break
                 if s is not None and s.running:
                     s.emit("agent.error", {"message": "当前会话仍有任务在执行，请等待完成，或点「✚ 新会话」后再发送。"})
                     continue
