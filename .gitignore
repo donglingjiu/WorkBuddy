@@ -4,3 +4,6 @@ __pycache__/
 *.pyc
 config/config.yaml
 all_code.txt
+_p19*.py
+_gate*.ps1
+_probe*.py

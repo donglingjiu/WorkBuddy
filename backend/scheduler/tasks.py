@@ -1,3 +1,4 @@
+import re
 import json, asyncio
 from datetime import datetime
 from pathlib import Path
@@ -82,6 +83,12 @@ def _strip_sig(line):
             return str(_j["text"])
     except Exception:
         pass
+    _m = re.search(r'"text"\s*:\s*"((?:[^"\\]|\\.)*)"', line)
+    if _m:
+        try:
+            return json.loads('"' + _m.group(1) + '"')
+        except Exception:
+            return _m.group(1)
     return line
 
 def _brief(line):
