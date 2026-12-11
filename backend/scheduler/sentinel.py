@@ -17,7 +17,7 @@ _LOCK = threading.RLock()
 _STARTED = False
 DEFAULTS = {"enabled": False, "start_hour": 18, "end_hour": 8, "camera": True,
             "watch_dirs": [], "cooldown_min": 10, "max_per_night": 5}
-SKIP = {".git", "node_modules", "__pycache__", ".venv", "venv", "$RECYCLE.BIN"}
+SKIP = {".git", "node_modules", "__pycache__", ".venv", "venv", "$RECYCLE.BIN", "AppData", "Application Data", "Cookies", "Recent", "Cache", "Caches", "Temp"}
 MAX_FILES = 8000
 
 def _log(m):
@@ -207,6 +207,7 @@ def test_trigger():
 
 def _loop():
     _log("守护线程启动(20秒轮询), 默认未布防 — 请在连接器页启用")
+    ensure_baseline()
     while True:
         try:
             c = _cfg()
@@ -260,3 +261,17 @@ def _cleanup_captures(keep_days=7):
             except Exception: pass
         if n: _log("清理过期抓拍 %d 张(>%d天)" % (n, keep_days))
     except Exception: pass
+# ===== v1.7.0 SKIP 升级后自动重建一次基线(AppData/缓存目录从快照剪枝) =====
+SKIP_VER = 2
+
+def ensure_baseline():
+    try:
+        c = _cfg()
+        if c.get("watch_dirs") and c.get("_skip_ver") != SKIP_VER:
+            c["_snap"] = snapshot(c["watch_dirs"])
+            c["_snap_dirs"] = list(c["watch_dirs"])
+            c["_skip_ver"] = SKIP_VER
+            _save(c)
+            _log("SKIP v%d: 基线已重建(%d文件, AppData/缓存目录已剪枝)" % (SKIP_VER, len(c["_snap"])))
+    except Exception as e:
+        _log("基线重建异常: %r" % e)

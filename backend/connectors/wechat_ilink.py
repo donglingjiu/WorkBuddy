@@ -91,6 +91,7 @@ def state():
             "bot_id": c.get("ilink_bot_id", ""), "bound_at": c.get("bound_at", ""),
             "last_msg_at": (c.get("last_ctx") or {}).get("ts", ""),
             "has_ctx": bool((c.get("last_ctx") or {}).get("context_token")),
+            "quota": {"used": (c.get("_quota_count") or 0), "cap": QUOTA_CAP},
             "diag": {k: _DIAG.get(k) for k in
                      ("poll_count", "msg_count", "err_count", "last_poll_at",
                       "last_status", "last_ret", "last_error", "last_resp_head")}}
@@ -197,6 +198,7 @@ def send_text(text):
             return {"ok": False, "detail": "会话过期(-14), 请重新扫码绑定"}
         mid = d.get("message_id") if isinstance(d, dict) else None
         if ret == 0 or mid:
+            _quota_tick()
             return {"ok": True, "detail": "已发送 id=%s" % (mid or "")}
         if ret == -2:
             return {"ok": False, "detail": "ret=-2 多为 context_token 失效 —— 请在微信里重新发一条消息激活后再试"}
@@ -551,8 +553,32 @@ def send_image(path):
         if ret3 == -2:
             return {"ok": False, "detail": "ret=-2: token 失效或 item 组合不合法(图片必须单独成条)"}
         if ret3 == 0 or mid:
+            _quota_tick()
             return {"ok": True, "detail": "图片已直推 id=%s" % (mid or "")}
         return {"ok": False, "detail": "sendmessage ret=%s %s" % (ret3, json.dumps(d3, ensure_ascii=False)[:120])}
     except Exception as e:
         _log("send_image 异常: %r" % e)
         return {"ok": False, "detail": repr(e)[:180]}
+# ===== v1.7.0 推送额度观测(不硬拦截): 布防/心跳/指令回复/任务通知共享 10条/24h 池 =====
+QUOTA_CAP = 10
+
+def _quota_tick():
+    with _LOCK:
+        c = _cred()
+        today = time.strftime("%Y-%m-%d")
+        if c.get("_quota_date") != today:
+            c["_quota_date"] = today
+            c["_quota_count"] = 0
+        c["_quota_count"] = int(c.get("_quota_count") or 0) + 1
+        n = c["_quota_count"]
+        _save(c)
+    _log("推送计数: %d/%d (今日)" % (n, QUOTA_CAP))
+    if n == int(QUOTA_CAP * 0.8):
+        _warn_quota(n)
+
+def _warn_quota(n):
+    try:
+        send_text("⚠️ 今日微信推送额度已达 %d/%d —— 布防/心跳/任务通知共享此池, 超发可能被服务端静默丢弃; 夜间布防告警依赖推送, 请留意" % (n, QUOTA_CAP))
+        _log("额度预警已发(%d/%d)" % (n, QUOTA_CAP))
+    except Exception as e:
+        _log("额度预警失败: %r" % e)
