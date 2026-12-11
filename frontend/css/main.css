@@ -15,7 +15,7 @@ body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",system
 .nav-item.active{background:var(--brand-tint);color:var(--brand);font-weight:600}
 .sb-footer{margin-top:auto;padding:10px 12px;color:var(--ink2);font-size:12px;border-top:1px solid var(--line)}
 #center{overflow:hidden;display:flex;flex-direction:column}
-.panel{display:none;flex-direction:column;height:100%;padding:16px;overflow:hidden}
+.panel{display:none;flex-direction:column;height:100%;padding:16px;overflow-y:auto}
 .panel.active{display:flex}
 .panel h2{font-size:15px;margin-bottom:12px}.panel h2 small{color:var(--ink2);font-weight:400;font-size:12px}
 .ws-head{display:flex;gap:8px;margin-bottom:10px}

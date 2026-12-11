@@ -68,6 +68,22 @@ def _sched(t):
                           args=[t["id"]], id=t["id"], max_instances=1, coalesce=True)
     except Exception:
         pass
+def _strip_sig(line):
+    # v1.9.3: 剥离 [agent.final]/[agent.error] 前缀; JSON则提取text
+    if not line:
+        return line
+    for _pfx in ("[agent.final]", "[agent.error]"):
+        if line.startswith(_pfx):
+            line = line[len(_pfx):].strip()
+            break
+    try:
+        _j = json.loads(line)
+        if isinstance(_j, dict) and _j.get("text"):
+            return str(_j["text"])
+    except Exception:
+        pass
+    return line
+
 def _brief(line):
     try:
         d = json.loads(line.split("] ", 1)[1])
@@ -97,9 +113,9 @@ async def run_task(tid, manual=True):
     fin = next((l for l in logs if l.startswith("[agent.final]")), None)
     ok = bool(fin) and not aborted
     status = "aborted" if aborted else ("success" if ok else "check_log")
-    if ok: message = _brief(fin)
+    if ok: message = _brief(_strip_sig(fin))
     elif aborted: message = "任务被用户中止"
-    elif err: message = "失败: " + _brief(err)
+    elif err: message = "失败: " + _brief(_strip_sig(err))
     else: message = "未捕获完成信号，查看日志"
     f = LOG / ("%s_%s.log" % (tid, datetime.now().strftime("%Y%m%d_%H%M%S")))
     f.write_text("\n".join(logs), encoding="utf-8")
@@ -146,9 +162,9 @@ def runs_history(tid, limit=20):
         fin = next((l for l in lines if l.startswith("[agent.final]")), None)
         ok = bool(fin) and not aborted
         status = "aborted" if aborted else ("success" if ok else "check_log")
-        if ok: message = _brief(fin)
+        if ok: message = _brief(_strip_sig(fin))
         elif aborted: message = "任务被用户中止"
-        elif err: message = "失败: " + _brief(err)
+        elif err: message = "失败: " + _brief(_strip_sig(err))
         else: message = "未捕获完成信号"
         cmds = sum(1 for l in lines if l.startswith("[cmd.done]"))
         out.append({"time": ts, "status": status, "message": message, "cmds": cmds})
