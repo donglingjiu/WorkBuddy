@@ -1,4 +1,4 @@
-import time, hashlib, hmac, base64, urllib.parse, threading, ctypes
+import asyncio, time, hashlib, hmac, base64, urllib.parse, threading, ctypes
 import httpx
 from backend import config as cfg
 def desktop_notify(title, msg):
@@ -32,3 +32,9 @@ async def push_all(title, msg, channels=None):
     if "wecom" in channels: await wecom(title, msg)
     if "feishu" in channels: await feishu(title, msg)
     if "dingtalk" in channels: await dingtalk(title, msg)
+ if "wechat" in channels:
+     try:
+         from backend.connectors import wechat_ilink as _il
+         await asyncio.to_thread(_il.send_text, ("%s\n%s" % (title, msg)).strip()[:1800])
+     except Exception:
+         pass

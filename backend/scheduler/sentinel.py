@@ -73,7 +73,7 @@ def capture():
         if not ok: return None, "摄像头读取失败(占用/权限/无设备)"
         CAPDIR.mkdir(parents=True, exist_ok=True)
         p = CAPDIR / (time.strftime("%Y%m%d_%H%M%S") + ".jpg")
-        cv2.imwrite(str(p), frame)
+        cv2.imwrite(str(p), frame, [cv2.IMWRITE_JPEG_QUALITY, 90])
         return str(p), None
     except Exception as e:
         return None, repr(e)[:120]

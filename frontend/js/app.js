@@ -221,7 +221,7 @@ $("#btn-task-add").onclick = async () => {
   }
   const res = await fetch("/api/tasks", {method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify({name: name, cron: cron, workspace: ws2, prompt: prompt, model: $(`#tk-model`).value,
-      push_channel: (["desktop","wecom","feishu","dingtalk"].filter(k => $( "#tk-" + (k === "desktop" ? "desktop" : k)).checked))})});
+      push_channel: (["desktop","wecom","feishu","dingtalk","wechat"].filter(k => $( "#tk-" + (k === "desktop" ? "desktop" : k)).checked))})});
   if(!res.ok){
     const e = await res.json().catch(() => ({}));
     alert("创建失败: " + (e.detail || ("HTTP " + res.status)));
@@ -337,13 +337,13 @@ window._editLoad = async function(tid){
     // v1.4.1 通知渠道勾选态回填（按标签文本匹配，单标签才生效，防误匹配）
     try{
       const chans = t.push_channel || ['desktop'];
-      const cmap = [['桌面通知','desktop'],['企业微信','wecom'],['飞书','feishu'],['钉钉','dingtalk']];
+      const cmap = [['桌面通知','desktop'],['企业微信','wecom'],['飞书','feishu'],['钉钉','dingtalk'],['微信','wechat']];
       document.querySelectorAll('#panel-tasks input[type=checkbox]').forEach(cb => {
         let lab = '';
         const lw = cb.closest('label');
         if(lw) lab = lw.textContent || '';
         else if(cb.id){ const l2 = document.querySelector('label[for="' + cb.id + '"]'); if(l2) lab = l2.textContent || ''; }
-        const names = (lab.match(/桌面通知|企业微信|飞书|钉钉/g) || []);
+        const names = (lab.match(/桌面通知|企业微信|飞书|钉钉|微信/g) || []);
         if(names.length !== 1) return;
         const hit = cmap.find(m => m[0] === names[0]);
         if(hit) cb.checked = chans.indexOf(hit[1]) >= 0;
