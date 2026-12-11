@@ -431,7 +431,7 @@ window.fetch = async function(url, opts){
         if(s.bound && !s.expired){
           const dg = s.diag || {};
           const pl = dg.last_poll_at ? ('轮询 ' + dg.last_poll_at + ' · 收' + (dg.msg_count || 0) + '条' + (dg.err_count ? (' · ⚠️异常' + dg.err_count + '次: ' + String(dg.last_error || dg.last_ret || '').slice(0, 70)) : ' · 正常')) : '轮询未运行';
-          stEl.innerHTML = '🟢 已绑定 ' + (s.bot_id || '') + ' · 最近入站: ' + (s.last_msg_at || '尚未收到(发 ping 激活)') + '<br><span style="opacity:.72">' + pl + '</span>';
+          stEl.innerHTML = '🟢 已绑定 ' + (s.bot_id || '') + ' · 最近入站: ' + (s.last_msg_at || '尚未收到(发 ping 激活)') + '<br><span style="opacity:.72">' + pl + (s.quota ? (' · 额度 ' + s.quota.used + '/' + s.quota.cap) : '') + '</span>';
           qrBox.hidden = true;
         } else if(s.bound){
           stEl.textContent = '🟡 已绑定但会话过期 —— 请重新扫码，或给 bot 发消息尝试恢复';

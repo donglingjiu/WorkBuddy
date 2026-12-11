@@ -275,3 +275,16 @@ def ensure_baseline():
             _log("SKIP v%d: 基线已重建(%d文件, AppData/缓存目录已剪枝)" % (SKIP_VER, len(c["_snap"])))
     except Exception as e:
         _log("基线重建异常: %r" % e)
+# ===== v1.7.1 修复: KeyError(_snap) —— _save() 会 pop 掉 _snap, 保存后不能再引用 c["_snap"]; 改用局部变量 =====
+def ensure_baseline():
+    try:
+        c = _cfg()
+        if c.get("watch_dirs") and c.get("_skip_ver") != SKIP_VER:
+            snap = snapshot(c["watch_dirs"])
+            c["_snap"] = snap
+            c["_snap_dirs"] = list(c["watch_dirs"])
+            c["_skip_ver"] = SKIP_VER
+            _save(c)
+            _log("SKIP v%d: 基线已重建(%d文件, AppData/缓存目录已剪枝)" % (SKIP_VER, len(snap)))
+    except Exception as e:
+        _log("基线重建异常: %r" % e)
