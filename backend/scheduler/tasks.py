@@ -48,6 +48,8 @@ def add_task(name, cron, workspace, prompt, push=None, model=""):
          "enabled": True, "last_run": None, "last_status": None, "last_message": None}
     ts = _load(); ts.append(t); _save(ts); _sched(t); return t
 def update_task(tid, **kw):
+    if "cron" in kw:
+        CronTrigger.from_crontab(kw["cron"], timezone="Asia/Shanghai")  # v1.9.0: 更新路径同样校验, 失败抛给调用方
     ts = _load()
     for t in ts:
         if t["id"] == tid:

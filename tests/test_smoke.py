@@ -26,3 +26,26 @@ def test_wrapper_signature():
 def test_version_pinned():
     src = Path("backend/api/routes.py").read_text(encoding="utf-8")
     assert '"version": "1.' in src
+
+
+def test_agent_safety_blocked():
+    from backend.agent import safety
+    assert safety.classify("format c:", "powershell")["risk"] == "blocked"
+
+def test_agent_safety_high():
+    from backend.agent import safety
+    assert safety.classify("del x.txt", "powershell")["risk"] == "high"
+
+def test_agent_safety_embed_high():
+    from backend.agent import safety
+    assert safety.classify("echo x & del y.txt", "powershell")["risk"] == "high"
+
+def test_agent_safety_low():
+    from backend.agent import safety
+    assert safety.classify("python --version", "powershell")["risk"] == "low"
+
+def test_agent_workspace_fence_root():
+    from pathlib import Path as _P
+    from backend.agent import safety
+    r = safety.check_workspace("del c:\\windows\\system32\\x.txt", "powershell", _P("data/tasks_ws/t1"))
+    assert r["ok"] is False

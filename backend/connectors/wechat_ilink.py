@@ -467,6 +467,52 @@ def _dispatch(text):
             if isinstance(d, dict):
                 body = d.get("logs") or d.get("items") or d.get("output") or d.get("content") or json.dumps(d, ensure_ascii=False)
             send_text("📄 %s 日志尾部:\n%s" % (tk.get("name"), str(body)[-1100:])); return
+        _m5 = _re.match(r"^新建任务\s*(.+)$", t, _re.S)
+        if _m5:
+            _ps = [x.strip() for x in _m5.group(1).split("|")]
+            if len(_ps) != 3:
+                send_text("用法: 新建任务 名称 | cron | 指令\n示例: 新建任务 早报 | 0 8 * * * | 整理今日日程并发给我\n(cron: 分 时 日 月 周, 如 */10 * * * * = 每10分钟)"); return
+            _nm, _cron, _cmd = _ps
+            if not _nm or not _cmd:
+                send_text("❌ 名称和指令不能为空"); return
+            import urllib.request as _ur, urllib.error as _ue
+            _body = json.dumps({"name": _nm, "cron": _cron, "workspace": "data/tasks_ws/" + _nm, "prompt": _cmd, "push": ["desktop", "wechat"]}).encode("utf-8")
+            _req = _ur.Request("http://127.0.0.1:8718/api/tasks", data=_body, headers={"Content-Type": "application/json"}, method="POST")
+            try:
+                with _ur.urlopen(_req, timeout=10) as _resp:
+                    _r = json.loads(_resp.read().decode("utf-8"))
+            except _ue.HTTPError as _he:
+                try:
+                    _d = json.loads(_he.read().decode("utf-8"))
+                except Exception:
+                    _d = {}
+                send_text("❌ 创建失败: %s" % (_d.get("detail") or ("HTTP %s" % _he.code))); return
+            except Exception as _e2:
+                send_text("❌ 创建失败: %r" % _e2); return
+            _tid = _r.get("id") or ""
+            _nxt = ""
+            try:
+                from backend.scheduler import tasks as _tk
+                _nn = _tk.next_run(_tid)
+                if _nn:
+                    _nxt = "\n下次运行: " + _nn.strftime("%m-%d %H:%M")
+            except Exception:
+                pass
+            send_text("✅ 任务已创建 [%s]\n%s | %s%s" % (_tid, _nm, _cron, _nxt)); return
+        _m6 = _re.match(r"^删任务\s*(.+)$", t)
+        if _m6:
+            _tk0, _err = _find_task(_m6.group(1))
+            if _err:
+                send_text("❌ " + _err); return
+            import urllib.request as _ur2
+            _req2 = _ur2.Request("http://127.0.0.1:8718/api/tasks/" + (_tk0.get("id") or ""), method="DELETE")
+            try:
+                with _ur2.urlopen(_req2, timeout=10) as _resp2:
+                    _resp2.read()
+                send_text("🗑️ 已删除任务: %s (%s)" % (_tk0.get("name"), _tk0.get("id")))
+            except Exception as _e3:
+                send_text("❌ 删除失败: %r" % _e3)
+            return
         if t in ("审批",):
             st = _sb.state(); pend = st.get("pending") or []
             if not pend:
