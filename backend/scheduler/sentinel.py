@@ -11,6 +11,7 @@ from backend.connectors import wechat_ilink as il
 from backend.connectors import wechat_push as sc
 
 STORE = cfg.DATA / "sentinel.json"
+SNAP = cfg.DATA / "sentinel_snap.json"
 CAPDIR = cfg.DATA / "captures"
 _LOCK = threading.RLock()
 _STARTED = False
@@ -23,13 +24,23 @@ def _log(m):
     print("[sentinel %s] %s" % (time.strftime("%m-%d %H:%M:%S"), m), flush=True)
 
 def _cfg():
-    try: return {**DEFAULTS, **json.loads(STORE.read_text(encoding="utf-8"))}
-    except Exception: return dict(DEFAULTS)
+    try: c = {**DEFAULTS, **json.loads(STORE.read_text(encoding="utf-8"))}
+    except Exception: c = dict(DEFAULTS)
+    if SNAP.exists():
+        try:
+            s = json.loads(SNAP.read_text(encoding="utf-8"))
+            c["_snap"] = s.get("files") or {}; c["_snap_dirs"] = s.get("dirs") or []
+        except Exception:
+            c["_snap"] = c.get("_snap") or {}; c["_snap_dirs"] = c.get("_snap_dirs") or []
+    c.setdefault("_snap", {}); c.setdefault("_snap_dirs", [])
+    return c
 
 def _save(c):
     with _LOCK:
+        snap = {"dirs": c.pop("_snap_dirs", []) or [], "files": c.pop("_snap", {}) or {}}
         STORE.parent.mkdir(parents=True, exist_ok=True)
         STORE.write_text(json.dumps(c, ensure_ascii=False, indent=1), encoding="utf-8")
+        SNAP.write_text(json.dumps(snap, ensure_ascii=False), encoding="utf-8")
 
 def _in_window(c):
     h = time.localtime().tm_hour
@@ -127,6 +138,10 @@ def trigger(force=False):
     ch = (_fmt(adds, "➕新增") + "\n" + _fmt(mods, "✏️修改") + "\n" + _fmt(dels, "❌删除")).strip()
     parts.append("📁 文件变更:\n" + baseline + (ch if ch else "无变更"))
     pr = _push(parts[0], "\n".join(parts[1:]))
+    img_r = None
+    if cap and pr.get("via") == "ilink":
+        img_r = il.send_image(cap)
+        _log("图片直推: ok=%s %s" % (img_r.get("ok"), img_r.get("detail", "")))
     with _LOCK:
         c2 = _cfg()
         c2["_snap"] = snap
@@ -136,7 +151,7 @@ def trigger(force=False):
         ("%.0fs" % idle) if idle is not None else "?",
         "OK" if cap else ("失败" if c.get("camera") else "关"),
         len(adds), len(mods), len(dels), pr.get("via")))
-    return {"pushed": pr, "capture": cap, "capture_err": cerr,
+    return {"pushed": pr, "capture": cap, "capture_err": cerr, "image": img_r,
             "changes": {"add": len(adds), "mod": len(mods), "del": len(dels)}}
 
 def update_config(inp):

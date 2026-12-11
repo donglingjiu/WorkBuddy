@@ -13,7 +13,7 @@ v3 (2026-12-11) 关键变更:
     经 /api/connectors/ilink/probe 暴露, 前端一键触发
 - [观测] state() 暴露 last_resp_head; 前3次+每次异常响应打印响应头
 """
-import base64, io, json, random, threading, time, uuid as _uuid
+import base64, hashlib, io, json, os, random, re as _re, threading, time, uuid as _uuid
 import httpx
 from backend import config as cfg
 
@@ -332,7 +332,7 @@ _HELP = ("📖 指令清单\n"
          "状态 — 系统总览\n"
          "布防 — 看门狗详情\n"
          "布防开 / 布防关 — 启停布防\n"
-         "测试布防 — 忽略时间窗手动触发\n"
+         "测试布防 — 忽略时间窗手动触发\n测试图片 — 抓拍一张直推微信\n"
          "(指令回复也占用推送额度, 约10条/24h)")
 
 def _get(path):
@@ -430,14 +430,17 @@ def _dispatch(text):
             r = _post("/api/sentinel/test")
             if _ok(r) and isinstance(r.get("pushed"), dict):
                 p = r["pushed"]; ch = r.get("changes") or {}
-                send_text("🧪 测试触发完成\n推送: %s %s\n抓拍: %s\n变更: +%s ~%s -%s" % (
+                img = r.get("image") or {}
+                itx = "未尝试" if not img else ("已直推 ✓" if img.get("ok") else ("失败: %s" % img.get("detail", "")))
+                send_text("🧪 测试触发完成\n推送: %s %s\n抓拍: %s\n图片: %s\n变更: +%s ~%s -%s" % (
                     p.get("via"), p.get("detail", ""), r.get("capture") or r.get("capture_err") or "无",
-                    ch.get("add", 0), ch.get("mod", 0), ch.get("del", 0)))
+                    itx, ch.get("add", 0), ch.get("mod", 0), ch.get("del", 0)))
             else:
                 send_text("测试触发失败: " + _err(r))
             return
-        if low.startswith("运行 ") or low.startswith("run "):
-            kw = t.split(" ", 1)[1].strip()
+        _m = _re.match(r"^(?:运行|run)\s*(.+)$", t, _re.I)
+        if _m:
+            kw = _m.group(1).strip()
             tk, err = _find_task(kw)
             if err: send_text("❌ " + err); return
             r = _post(RUN_PATH % (tk.get("id") or ""))
@@ -446,17 +449,110 @@ def _dispatch(text):
             else:
                 send_text("运行请求未成功: %s\n(把此条贴回, 校准 RUN_PATH)" % _err(r))
             return
-        if low.startswith("日志") or low.startswith("logs"):
-            parts = t.split(" ", 1)
-            if len(parts) < 2 or not parts[1].strip():
+        _m2 = _re.match(r"^(?:日志|logs)\s*(.*)$", t, _re.I)
+        if _m2:
+            kw2 = _m2.group(1).strip()
+            if not kw2:
                 send_text("用法: 日志 <序号|名称>"); return
-            tk, err = _find_task(parts[1].strip())
+            tk, err = _find_task(kw2)
             if err: send_text("❌ " + err); return
             d = _get("/api/tasks/%s/logs" % (tk.get("id") or ""))
             body = d
             if isinstance(d, dict):
                 body = d.get("logs") or d.get("items") or d.get("output") or d.get("content") or json.dumps(d, ensure_ascii=False)
             send_text("📄 %s 日志尾部:\n%s" % (tk.get("name"), str(body)[-1100:])); return
+        if t in ("测试图片",):
+            from backend.scheduler import sentinel as _sn
+            cp, cerr = _sn.capture()
+            if not cp:
+                send_text("抓拍失败: %s" % cerr); return
+            si = send_image(cp)
+            if not si.get("ok"):
+                send_text("图片推送失败: %s\n(把终端 [ilink] getuploadurl/CDN/send_image 三行日志贴回校准)" % si.get("detail", ""))
+            return
         send_text("未识别指令: %s\n\n%s" % (t[:40], _HELP))
     except Exception as e:
         send_text("指令执行异常: %r" % e)
+# ===== v1.6.2 图片直推 (协议: dsh-weixin 逆向 2.4.10 + openclaw cdn/upload.ts + TaskStar 实测三源交叉) =====
+# 流程: getuploadurl(hex密钥) → AES-128-ECB+PKCS7 加密 → CDN POST → x-encrypted-param → sendmessage(image_item 单item)
+# 致命坑1: image_item.media.aes_key = base64(hex字符串), 不是 base64(原始16字节)
+# 致命坑2: 媒体必须单独成条 —— 图片与文字同条 sendmessage 会 prepare failed(ret=-2)
+CDN_BASE = "https://novac2c.cdn.weixin.qq.com/c2c"
+
+def send_image(path):
+    c = _cred()
+    if not c.get("bot_token"):
+        return {"ok": False, "detail": "未绑定, 请先扫码绑定"}
+    if c.get("expired"):
+        return {"ok": False, "detail": "会话已过期(-14), 请重新扫码绑定"}
+    ctx = c.get("last_ctx") or {}
+    to_user = ctx.get("from_user_id", "")
+    ctok = ctx.get("context_token", "")
+    if not ctok or not to_user:
+        return {"ok": False, "detail": "请先在微信里给 bot 发一条消息激活会话"}
+    try:
+        data = open(path, "rb").read()
+    except Exception as e:
+        return {"ok": False, "detail": "读取图片失败: %r" % e}
+    rawsize = len(data)
+    md5hex = hashlib.md5(data).hexdigest()
+    aes_raw = os.urandom(16)
+    aes_hex = aes_raw.hex()                                  # 32 hex —— getuploadurl 用
+    aes_b64 = base64.b64encode(aes_hex.encode()).decode()    # base64(hex) —— image_item.aes_key 用(坑1)
+    filekey = os.urandom(16).hex()
+    try:
+        from Crypto.Cipher import AES
+        from Crypto.Util.Padding import pad
+        enc = AES.new(aes_raw, AES.MODE_ECB).encrypt(pad(data, 16))
+    except Exception as e:
+        return {"ok": False, "detail": "缺 pycryptodome: .venv\\Scripts\\pip install pycryptodome (%r)" % e}
+    filesize = len(enc)
+    try:
+        b1 = {"filekey": filekey, "media_type": 1, "to_user_id": to_user,
+              "rawsize": rawsize, "rawfilemd5": md5hex, "filesize": filesize,
+              "no_need_thumb": True, "aeskey": aes_hex, "base_info": _base_info()}
+        r1 = _CLIENT.post(_base_url() + "/ilink/bot/getuploadurl", json=b1, headers=_hdrs(), timeout=15)
+        try: d1 = r1.json()
+        except Exception: d1 = {}
+        _log("getuploadurl → HTTP %s %s" % (r1.status_code, json.dumps(d1, ensure_ascii=False)[:220]))
+        dd = d1.get("data") if isinstance(d1.get("data"), dict) else {}
+        full = d1.get("upload_full_url") or dd.get("upload_full_url") or ""
+        prm = d1.get("upload_param") or dd.get("upload_param") or ""
+        ret1 = d1.get("ret", d1.get("errcode", r1.status_code))
+        if ret1 not in (0, None, 200) and not (full or prm):
+            return {"ok": False, "detail": "getuploadurl ret=%s %s" % (ret1, json.dumps(d1, ensure_ascii=False)[:120])}
+        if full: up = full
+        elif prm: up = "%s/upload?encrypted_query_param=%s&filekey=%s" % (CDN_BASE, prm, filekey)
+        else: return {"ok": False, "detail": "getuploadurl 未返回上传地址: " + json.dumps(d1, ensure_ascii=False)[:120]}
+        r2 = _CLIENT.post(up, content=enc,
+                          headers={"Content-Type": "application/octet-stream"}, timeout=60)
+        dpx = r2.headers.get("x-encrypted-param") or r2.headers.get("X-Encrypted-Param") or ""
+        _log("CDN上传 → HTTP %s x-encrypted-param=%s..." % (r2.status_code, dpx[:40]))
+        if r2.status_code not in (200, 201):
+            return {"ok": False, "detail": "CDN 上传 HTTP %s %s" % (r2.status_code, (r2.text or "")[:100])}
+        if not dpx:
+            return {"ok": False, "detail": "CDN 未返回 x-encrypted-param(响应头键名需校准, 现有头: %s)" % str(dict(r2.headers))[:200]}
+        b3 = {"msg": {"to_user_id": to_user, "client_id": _uuid.uuid4().hex,
+                      "message_type": 2, "message_state": 2, "context_token": ctok,
+                      "item_list": [{"type": 2, "image_item": {
+                          "media": {"encrypt_query_param": dpx, "aes_key": aes_b64, "encrypt_type": 1},
+                          "mid_size": filesize}}]},
+             "base_info": _base_info()}
+        r3 = _CLIENT.post(_base_url() + "/ilink/bot/sendmessage", json=b3, headers=_hdrs(), timeout=20)
+        try: d3 = r3.json()
+        except Exception: d3 = {}
+        ret3 = d3.get("ret", d3.get("errcode", d3.get("code", r3.status_code)))
+        mid = d3.get("message_id") if isinstance(d3, dict) else None
+        _log("send_image → HTTP %s ret=%s %s" % (r3.status_code, ret3, json.dumps(d3, ensure_ascii=False)[:130]))
+        if ret3 == -14:
+            with _LOCK:
+                c2 = _cred(); c2["expired"] = True; _save_cred(c2)
+            return {"ok": False, "detail": "会话过期(-14), 请重新扫码绑定"}
+        if ret3 == -2:
+            return {"ok": False, "detail": "ret=-2: token 失效或 item 组合不合法(图片必须单独成条)"}
+        if ret3 == 0 or mid:
+            return {"ok": True, "detail": "图片已直推 id=%s" % (mid or "")}
+        return {"ok": False, "detail": "sendmessage ret=%s %s" % (ret3, json.dumps(d3, ensure_ascii=False)[:120])}
+    except Exception as e:
+        _log("send_image 异常: %r" % e)
+        return {"ok": False, "detail": repr(e)[:180]}
