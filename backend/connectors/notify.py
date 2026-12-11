@@ -32,9 +32,21 @@ async def push_all(title, msg, channels=None):
     if "wecom" in channels: await wecom(title, msg)
     if "feishu" in channels: await feishu(title, msg)
     if "dingtalk" in channels: await dingtalk(title, msg)
- if "wechat" in channels:
-     try:
-         from backend.connectors import wechat_ilink as _il
-         await asyncio.to_thread(_il.send_text, ("%s\n%s" % (title, msg)).strip()[:1800])
-     except Exception:
-         pass
+
+
+# ===== v1.6.4a wechat 通道: 末尾包装原 push_all(不触碰原函数体, 缩进零依赖) =====
+import asyncio as _aio
+
+_push_all_orig = push_all
+
+async def push_all(title, msg="", channels=None, event=""):
+    r = await _push_all_orig(title, msg, channels, event)
+    ch = channels if channels is not None else ["desktop"]
+    if "wechat" in ch:
+        try:
+            from backend.connectors import wechat_ilink as _il
+            await _aio.to_thread(_il.send_text, ("%s
+%s" % (title, msg)).strip()[:1800])
+        except Exception:
+            pass
+    return r
