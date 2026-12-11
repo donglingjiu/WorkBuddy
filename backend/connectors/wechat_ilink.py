@@ -413,6 +413,18 @@ def _dispatch(text):
             send_text("pong ✓ WorkBuddy 微信通道正常 " + time.strftime("%H:%M:%S")); return
         if t in ("帮助", "菜单", "help"):
             send_text(_HELP); return
+        # v1.9.1: 指令模糊化 — 别名表 + 名称动词形态 (对标 TG别名表 / git did-you-mean)
+        _m0 = _re.match(r"^(删除任务|删除定时任务|移除任务|删掉任务)\s*(.+)$", t)
+        if _m0:
+            t = "删任务 " + _m0.group(2).strip()
+        _m1 = _re.match(r"^(新建定时任务|创建任务|添加任务|添加定时任务)\s*(.+)$", t)
+        if _m1:
+            t = "新建任务 " + _m1.group(2).strip()
+        _m2 = _re.match(r"^(.+?)\s*(立即执行|立即运行|执行一下|跑一下|运行一下|执行)$", t)
+        if _m2 and not _re.match(r"^(任务|运行|日志|沙箱|帮助|菜单|状态|批准)", _m2.group(1).strip()):
+            _ft0, _fe0 = _find_task(_m2.group(1).strip())
+            if _ft0 is not None:
+                t = "运行 " + _m2.group(1).strip()
         # v1.8.4: 前端心智别名 — 任务N 立即运行 → 运行 N
         _ma = _re.match(r"^任务\s*(\d+)\s*立即?运行$", t)
         if _ma:
@@ -476,7 +488,9 @@ def _dispatch(text):
             if not _nm or not _cmd:
                 send_text("❌ 名称和指令不能为空"); return
             import urllib.request as _ur, urllib.error as _ue
-            _body = json.dumps({"name": _nm, "cron": _cron, "workspace": "data/tasks_ws/" + _nm, "prompt": _cmd, "push": ["desktop", "wechat"]}).encode("utf-8")
+            from backend import config as _cfg
+            _wsabs = str(_cfg.DATA / "tasks_ws" / _nm)  # v1.9.1: 绝对路径防代理解字面嵌套
+            _body = json.dumps({"name": _nm, "cron": _cron, "workspace": _wsabs, "prompt": _cmd, "push_channel": ["desktop", "wechat"]}).encode("utf-8")
             _req = _ur.Request("http://127.0.0.1:8718/api/tasks", data=_body, headers={"Content-Type": "application/json"}, method="POST")
             try:
                 with _ur.urlopen(_req, timeout=10) as _resp:
@@ -546,7 +560,11 @@ def _dispatch(text):
             if not si.get("ok"):
                 send_text("图片推送失败: %s\n(把终端 [ilink] getuploadurl/CDN/send_image 三行日志贴回校准)" % si.get("detail", ""))
             return
-        send_text("未识别指令: %s\n\n%s" % (t[:40], _HELP))
+        import difflib as _dl
+        _vocab = ["帮助", "菜单", "状态", "测试图片", "任务", "运行", "日志", "沙箱", "批准", "绑定", "解绑", "新建任务", "删任务"]
+        _cm = _dl.get_close_matches(t, _vocab, n=1, cutoff=0.6)
+        _hint = ("\n您是不是想: " + _cm[0] + " ?") if _cm else ""
+        send_text("未识别指令: %s%s\n\n%s" % (t[:40], _hint, _HELP))
     except Exception as e:
         send_text("指令执行异常: %r" % e)
 # ===== v1.6.2 图片直推 (协议: dsh-weixin 逆向 2.4.10 + openclaw cdn/upload.ts + TaskStar 实测三源交叉) =====
