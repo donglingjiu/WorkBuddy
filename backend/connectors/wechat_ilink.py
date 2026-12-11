@@ -225,15 +225,7 @@ def _handle_msg(m):
     if not text:
         _log("消息文本提取为空, 完整结构: %s" % json.dumps(m, ensure_ascii=False)[:400])
         return
-    low = text.strip().lower()
-    if low in ("ping", "test"):
-        send_text("pong ✓ WorkBuddy 微信通道正常 " + time.strftime("%H:%M:%S"))
-    elif low in ("状态", "status"):
-        s = state()
-        send_text("WorkBuddy: 绑定=%s 过期=%s 轮询%s次/异常%s次 最近入站=%s" %
-                  (s["bound"], s["expired"], s["diag"]["poll_count"], s["diag"]["err_count"], s["last_msg_at"]))
-    else:
-        send_text("已收到: %s\n(看门狗通道就绪, 关键词: ping / 状态)" % text[:80])
+    _dispatch(text)
 
 def _notify_start():
     try:
@@ -329,3 +321,142 @@ def start_poll():
     if _STARTED: return
     _STARTED = True
     threading.Thread(target=_poll_loop, daemon=True, name="ilink-poll").start()
+# ===== v1.6.1 微信指令路由 (对标官方微信助理: 微信发指令 → 本机执行 → 结果回微信) =====
+LOCAL = "http://127.0.0.1:8718"
+RUN_PATH = "/api/tasks/%s/run"   # 以探针输出为准; 不符改此行即可
+_HELP = ("📖 指令清单\n"
+         "ping — 通道连通测试\n"
+         "任务 — 定时任务清单(带序号)\n"
+         "运行 <序号|名称> — 立即运行任务\n"
+         "日志 <序号|名称> — 查看任务日志尾部\n"
+         "状态 — 系统总览\n"
+         "布防 — 看门狗详情\n"
+         "布防开 / 布防关 — 启停布防\n"
+         "测试布防 — 忽略时间窗手动触发\n"
+         "(指令回复也占用推送额度, 约10条/24h)")
+
+def _get(path):
+    try:
+        r = httpx.get(LOCAL + path, timeout=8)
+        if r.status_code == 200:
+            try: return r.json()
+            except Exception: return None
+        return {"_http": r.status_code}
+    except Exception as e:
+        return {"_error": repr(e)[:100]}
+
+def _post(path, payload=None):
+    try:
+        r = httpx.post(LOCAL + path, json=(payload or {}), timeout=25)
+        try: d = r.json()
+        except Exception: d = {}
+        if r.status_code == 200 and isinstance(d, dict) and "_http" not in d:
+            return d
+        return {"_http": r.status_code, "detail": (d.get("detail", "") if isinstance(d, dict) else "")}
+    except Exception as e:
+        return {"_error": repr(e)[:100]}
+
+def _ok(r):
+    return isinstance(r, dict) and "_http" not in r and "_error" not in r
+
+def _err(r):
+    if isinstance(r, dict):
+        if "_http" in r: return "HTTP %s %s" % (r["_http"], r.get("detail", ""))
+        if "_error" in r: return str(r["_error"])
+    return json.dumps(r, ensure_ascii=False)[:120]
+
+def _tasks():
+    d = _get("/api/tasks")
+    if isinstance(d, dict):
+        it = d.get("items") or d.get("tasks") or []
+        return it if isinstance(it, list) else []
+    if isinstance(d, list): return d
+    return []
+
+def _tasks_text():
+    ts = _tasks()
+    if not ts: return "（无任务或读取失败）"
+    lines = []
+    for i, t in enumerate(ts[:10], 1):
+        lines.append("%d. %s [%s] cron=%s" % (i, (t.get("name") or "?")[:24],
+            "启用" if t.get("enabled", True) else "暂停", t.get("cron", "?")))
+    if len(ts) > 10: lines.append("…共 %d 个" % len(ts))
+    return "\n".join(lines)
+
+def _find_task(kw):
+    ts = _tasks()
+    if not ts: return None, "任务列表为空或读取失败"
+    if str(kw).isdigit():
+        i = int(kw)
+        if 1 <= i <= len(ts): return ts[i - 1], None
+        return None, "序号超出范围 1-%d" % len(ts)
+    for t in ts:
+        if kw and kw in (t.get("name") or ""): return t, None
+    return None, "未找到名称含「%s」的任务" % kw
+
+def _sn_text():
+    s = _get("/api/sentinel/config") or {}
+    c = s.get("config") or {}; rt = s.get("runtime") or {}
+    st = "布防中" if rt.get("armed_now") else ("已启用·窗外待命" if c.get("enabled") else "未启用")
+    return "🛡️ %s · 窗口 %02d-%02d 点 · 抓拍=%s · 基线%d文件 · 上次触发=%s" % (
+        st, c.get("start_hour", 0), c.get("end_hour", 0),
+        "开" if c.get("camera") else "关", rt.get("snapshot_files", 0),
+        rt.get("last_trigger") or "无")
+
+def _dispatch(text):
+    t = (text or "").strip()
+    low = t.lower()
+    try:
+        if low in ("ping", "test"):
+            send_text("pong ✓ WorkBuddy 微信通道正常 " + time.strftime("%H:%M:%S")); return
+        if t in ("帮助", "菜单", "help"):
+            send_text(_HELP); return
+        if t in ("任务", "任务列表", "tasks"):
+            send_text("📋 定时任务:\n" + _tasks_text()); return
+        if low in ("状态", "status"):
+            s = state(); dg = s.get("diag") or {}
+            send_text("WorkBuddy 总览\n通道: 绑定=%s 过期=%s 轮询%d次/异常%d次\n%s\n任务:\n%s" % (
+                s["bound"], s["expired"], dg.get("poll_count", 0), dg.get("err_count", 0),
+                _sn_text(), _tasks_text())); return
+        if t in ("布防",):
+            send_text(_sn_text()); return
+        if t in ("布防开", "布防开启"):
+            r = _post("/api/sentinel/config", {"enabled": True})
+            send_text(("✅ 已启用布防\n" + _sn_text()) if _ok(r) else ("布防开启失败: " + _err(r))); return
+        if t in ("布防关", "布防关闭"):
+            r = _post("/api/sentinel/config", {"enabled": False})
+            send_text(("⛔ 已关闭布防\n" + _sn_text()) if _ok(r) else ("布防关闭失败: " + _err(r))); return
+        if t.startswith("测试布防"):
+            r = _post("/api/sentinel/test")
+            if _ok(r) and isinstance(r.get("pushed"), dict):
+                p = r["pushed"]; ch = r.get("changes") or {}
+                send_text("🧪 测试触发完成\n推送: %s %s\n抓拍: %s\n变更: +%s ~%s -%s" % (
+                    p.get("via"), p.get("detail", ""), r.get("capture") or r.get("capture_err") or "无",
+                    ch.get("add", 0), ch.get("mod", 0), ch.get("del", 0)))
+            else:
+                send_text("测试触发失败: " + _err(r))
+            return
+        if low.startswith("运行 ") or low.startswith("run "):
+            kw = t.split(" ", 1)[1].strip()
+            tk, err = _find_task(kw)
+            if err: send_text("❌ " + err); return
+            r = _post(RUN_PATH % (tk.get("id") or ""))
+            if _ok(r):
+                send_text("▶️ 已触发运行: %s\n完成后发「日志 %s」看输出" % (tk.get("name"), kw))
+            else:
+                send_text("运行请求未成功: %s\n(把此条贴回, 校准 RUN_PATH)" % _err(r))
+            return
+        if low.startswith("日志") or low.startswith("logs"):
+            parts = t.split(" ", 1)
+            if len(parts) < 2 or not parts[1].strip():
+                send_text("用法: 日志 <序号|名称>"); return
+            tk, err = _find_task(parts[1].strip())
+            if err: send_text("❌ " + err); return
+            d = _get("/api/tasks/%s/logs" % (tk.get("id") or ""))
+            body = d
+            if isinstance(d, dict):
+                body = d.get("logs") or d.get("items") or d.get("output") or d.get("content") or json.dumps(d, ensure_ascii=False)
+            send_text("📄 %s 日志尾部:\n%s" % (tk.get("name"), str(body)[-1100:])); return
+        send_text("未识别指令: %s\n\n%s" % (t[:40], _HELP))
+    except Exception as e:
+        send_text("指令执行异常: %r" % e)

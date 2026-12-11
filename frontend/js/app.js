@@ -417,7 +417,7 @@ window.fetch = async function(url, opts){
         '<button class="primary il-bind">📱 扫码绑定</button>' +
         '<button class="ghost il-test">发送测试消息</button>' +
         '<button class="danger il-unbind">解绑</button><button class="ghost il-probe">🔬 诊断探测</button></div>' +
-      '<div class="meta" style="margin-top:6px">协议约束: bot 仅能回复消息 —— 绑定后请在微信里给 bot 发一条「ping」激活会话; 主动推送约 10 条/24h; 会话过期需重新扫码。</div>';
+      '<div class="meta" style="margin-top:6px">协议约束: bot 仅能回复消息 —— 绑定后请在微信里给 bot 发一条「ping」激活会话; 主动推送约 10 条/24h; 会话过期需重新扫码。微信指令: ping / 帮助 / 任务 / 运行N / 日志N / 状态 / 布防 / 布防开 / 布防关 / 测试布防。</div>';
     panel.prepend(div);
     wire(div);
     return true;
