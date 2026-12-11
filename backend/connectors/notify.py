@@ -45,8 +45,8 @@ async def push_all(title, msg="", channels=None, event=""):
     if "wechat" in ch:
         try:
             from backend.connectors import wechat_ilink as _il
-            await _aio.to_thread(_il.send_text, ("%s
-%s" % (title, msg)).strip()[:1800])
+            _text = (title + chr(10) + msg).strip()[:1800]
+            await _aio.to_thread(_il.send_text, _text)
         except Exception:
             pass
     return r
