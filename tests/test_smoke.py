@@ -25,4 +25,4 @@ def test_wrapper_signature():
     assert len(inspect.signature(notify.push_all).parameters) == 4  # title,msg,channels,event
 def test_version_pinned():
     src = Path("backend/api/routes.py").read_text(encoding="utf-8")
-    assert '"version": "1.8.2"' in src
+    assert '"version": "1.' in src

@@ -413,6 +413,10 @@ def _dispatch(text):
             send_text("pong ✓ WorkBuddy 微信通道正常 " + time.strftime("%H:%M:%S")); return
         if t in ("帮助", "菜单", "help"):
             send_text(_HELP); return
+        # v1.8.4: 前端心智别名 — 任务N 立即运行 → 运行 N
+        _ma = _re.match(r"^任务\s*(\d+)\s*立即?运行$", t)
+        if _ma:
+            t = "运行 " + _ma.group(1)
         if t in ("任务", "任务列表", "tasks"):
             send_text("📋 定时任务:\n" + _tasks_text()); return
         if low in ("状态", "status"):
@@ -596,7 +600,7 @@ def _quota_tick():
         c["_quota_count"] = int(c.get("_quota_count") or 0) + 1
         n = c["_quota_count"]
         _save_cred(c)
-    _log("推送计数: %d/%d (今日)" % (n, QUOTA_CAP))
+    _log("推送计数: %d/%d (观测)" % (n, QUOTA_CAP))
     if n == int(QUOTA_CAP * 0.8):
         _warn_quota(n)
 
