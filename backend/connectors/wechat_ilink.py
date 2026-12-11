@@ -334,7 +334,7 @@ _HELP = ("📖 指令清单\n"
          "状态 — 系统总览\n"
          "布防 — 看门狗详情\n"
          "布防开 / 布防关 — 启停布防\n"
-         "测试布防 — 忽略时间窗手动触发\n测试图片 — 抓拍一张直推微信\n"
+         "测试布防 — 忽略时间窗手动触发\n测试图片 — 抓拍一张直推微信\n沙箱 <命令> — 沙箱执行(高危需审批)\n审批 — 查看待审批单\n批准/拒绝 <id> — 处理审批单\n"
          "(指令回复也占用推送额度, 约10条/24h)")
 
 def _get(path):
@@ -463,6 +463,30 @@ def _dispatch(text):
             if isinstance(d, dict):
                 body = d.get("logs") or d.get("items") or d.get("output") or d.get("content") or json.dumps(d, ensure_ascii=False)
             send_text("📄 %s 日志尾部:\n%s" % (tk.get("name"), str(body)[-1100:])); return
+        if t in ("审批",):
+            st = _sb.state(); pend = st.get("pending") or []
+            if not pend:
+                send_text("📭 当前无待审批命令"); return
+            lines = ["📋 待审批 %d 项:" % len(pend)]
+            lines += ["[%s] %s (%d分钟前)" % (a["id"], (a.get("cmd") or "")[:60], int((time.time() - a.get("ts", 0)) / 60)) for a in pend[:6]]
+            send_text(chr(10).join(lines)); return
+        _m3 = _re.match(r"^(批准|拒绝)\s+([0-9a-fA-F]{4,8})$", t)
+        if _m3:
+            r = _sb.approve(_m3.group(2).lower(), deny=(_m3.group(1) == "拒绝"))
+            out = (r.get("output") or "").strip()
+            send_text("%s %s\n%s%s" % (_m3.group(1), _m3.group(2), r.get("detail") or "", (chr(10) + "输出: " + out[:900]) if out else "")); return
+        _m4 = _re.match(r"^(?:沙箱|sh)\s+(.+)$", t, _re.I)
+        if _m4:
+            r = _sb.request(_m4.group(1).strip(), src="wechat")
+            md = r.get("mode")
+            if md == "forbidden":
+                send_text("⛔ " + (r.get("detail") or "禁止执行")); return
+            if md == "need_approval":
+                send_text("⚠️ 高危命令需审批\n审批单 [%s]\n命令: %s\n回复「批准 %s」执行 / 「拒绝 %s」取消(10分钟内有效)" % (r["id"], (r.get("cmd") or "")[:60], r["id"], r["id"])); return
+            if r.get("ok"):
+                out = (r.get("output") or "").strip()
+                send_text("🖥️ 沙箱执行完成(rc=%s)\n%s" % (r.get("rc"), out[:1100] if out else "(无输出)")); return
+            send_text("沙箱执行失败: %s" % (r.get("detail") or r.get("output") or "")); return
         if t in ("测试图片",):
             from backend.scheduler import sentinel as _sn
             cp, cerr = _sn.capture()
@@ -571,7 +595,7 @@ def _quota_tick():
             c["_quota_count"] = 0
         c["_quota_count"] = int(c.get("_quota_count") or 0) + 1
         n = c["_quota_count"]
-        _save(c)
+        _save_cred(c)
     _log("推送计数: %d/%d (今日)" % (n, QUOTA_CAP))
     if n == int(QUOTA_CAP * 0.8):
         _warn_quota(n)
@@ -582,3 +606,5 @@ def _warn_quota(n):
         _log("额度预警已发(%d/%d)" % (n, QUOTA_CAP))
     except Exception as e:
         _log("额度预警失败: %r" % e)
+# ===== v1.8.0 命令沙箱 + 审批流 (对标官方 5.12: 放行命令进独立沙箱执行) =====
+from backend import sandbox as _sb

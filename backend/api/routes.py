@@ -12,6 +12,7 @@ from backend.connectors.notify import push_all
 from backend.connectors import wechat_ilink as il
 from backend.connectors import wechat_push as sc
 from backend.scheduler import sentinel as sn
+from backend import sandbox as sb
 router = APIRouter(prefix="/api")
 _sessions = {}
 _order = []
@@ -35,7 +36,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.7.1"}
+async def health(): return {"status": "ok", "version": "1.8.0"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -187,6 +188,13 @@ async def sc_state(): return {"configured": sc.configured()}
 async def sc_set(inp: dict):
     sc.set_key(str(inp.get("sendkey", "")))
     return {"configured": sc.configured()}
+
+@router.get("/sandbox/state")
+async def sb_state(): return sb.state()
+@router.post("/sandbox/request")
+async def sb_request(inp: dict): return sb.request(str(inp.get("cmd", "")), src="web")
+@router.post("/sandbox/approve")
+async def sb_approve(inp: dict): return sb.approve(str(inp.get("id", "")), deny=bool(inp.get("deny")))
 
 @router.get("/files/list")
 async def files_list(path: str = "."):

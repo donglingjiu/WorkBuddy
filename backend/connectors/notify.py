@@ -32,21 +32,24 @@ async def push_all(title, msg, channels=None):
     if "wecom" in channels: await wecom(title, msg)
     if "feishu" in channels: await feishu(title, msg)
     if "dingtalk" in channels: await dingtalk(title, msg)
-
-
-# ===== v1.6.4a wechat 通道: 末尾包装原 push_all(不触碰原函数体, 缩进零依赖) =====
+# ===== v1.8.0a wechat 通道包装(签名自适应: 原函数位置参数上限3, 不再假设4参) =====
 import asyncio as _aio
+import inspect as _insp
 
 _push_all_orig = push_all
+_orig_n = len(_insp.signature(_push_all_orig).parameters)
 
 async def push_all(title, msg="", channels=None, event=""):
-    r = await _push_all_orig(title, msg, channels, event)
-    ch = channels if channels is not None else ["desktop"]
-    if "wechat" in ch:
+    _third = channels if channels is not None else event
+    if _orig_n >= 3:
+        r = await _push_all_orig(title, msg, _third)
+    else:
+        r = await _push_all_orig(title, msg)
+    _ch = channels if channels is not None else ["desktop"]
+    if "wechat" in _ch:
         try:
             from backend.connectors import wechat_ilink as _il
-            _text = (title + chr(10) + msg).strip()[:1800]
-            await _aio.to_thread(_il.send_text, _text)
+            await _aio.to_thread(_il.send_text, ("%s\n%s" % (title, msg)).strip()[:1800])
         except Exception:
             pass
     return r
