@@ -13,9 +13,9 @@ _LOCK = threading.RLock()
 APPROVE_TTL = 600
 TIMEOUT = 30
 OUT_CAP = 3500
-FORBIDDEN_PAT = [r"format\s+\w:", r"diskpart", r"shutdown", r"logoff", r"cipher\s+/w",
+FORBIDDEN_PAT = [r"format\s+\w", r"diskpart", r"shutdown", r"logoff", r"cipher\s+/w",
                  r"vssadmin", r"bcdedit", r"reg\s+delete", r"rd\s+/s", r"rmdir\s+/s",
-                 r"del\s+/(f|s|q)", r"remove-item[^|]*-recurse", r"rm\s+-rf", r"mkfs", r"dd\s+if="]
+                 r"del\s+/(f|s|q)", r"remove-item[^|]*-recurse", r"rm\s+-rf", r"mkfs", r"dd\s+if=", r"^format\b"]
 HIGH_PAT = [r"^del\s", r"^rd\s", r"^rmdir", r"remove-item", r"^rm\s", r"^reg\s", r"setx",
             r"start-process", r"taskkill", r"attrib\s", r"^move\s", r"^ren\s", r"new-item",
             r"invoke-(web)?request", r"curl\s.*(-o|--output|>)", r"powershell.*-enc",
@@ -81,7 +81,7 @@ def request(cmd, src="web"):
         from backend.connectors import wechat_ilink as il
         s = il.state()
         if s.get("bound") and not s.get("expired"):
-            il.send_text("⚠️ 沙箱审批请求 [%s] (来源:%s)" % (aid, src))
+            pass  # v1.8.2: 审批卡统一由 handler 发送, 模块级重复推送移除(省额度)
     except Exception:
         pass
     return {"ok": True, "mode": "need_approval", "id": aid, "cmd": cmd}
