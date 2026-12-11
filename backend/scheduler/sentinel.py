@@ -99,7 +99,7 @@ def snapshot(dirs):
 def diff(snap, old):
     adds = [p for p in snap if p not in old]
     dels = [p for p in old if p not in snap]
-    mods = [p for p in snap if p in old and (snap[p][1] != old[p][1] or abs(snap[p][0] - old[p][0]) > 2)]
+    mods = [p for p in snap if p in old and (snap[p][1] != old[p][1] or abs(snap[p][0] - old[p][0]) > 60)]
     return adds, mods, dels
 
 def _fmt(names, tag, limit=6):
@@ -132,6 +132,7 @@ def trigger(force=False):
     cap, cerr = (None, None)
     if c.get("camera"):
         cap, cerr = capture()
+    _cleanup_captures()
     parts = ["🚨 WorkBuddy 布防触发 %s" % now,
              "键鼠活动: %s" % ("%.0f 秒前有输入" % idle if idle is not None else "未知(非Windows)"),
              "📷 抓拍: %s" % (cap if cap else ("失败: %s" % cerr if c.get("camera") else "未启用"))]
@@ -228,6 +229,18 @@ def _loop():
                         _save(c2)
         except Exception as e:
             _log("轮询异常: %r" % e)
+        # v1.6.3 每日心跳: 20:00 检查, 当日无入站则提醒激活(消费1条额度换夜间不失联)
+        try:
+            _hbc = _cfg()
+            if time.localtime().tm_hour == 20 and _hbc.get("_hb_date") != time.strftime("%Y-%m-%d"):
+                from backend.connectors import wechat_ilink as _ilx
+                _s = _ilx.state()
+                if _s.get("bound") and not _s.get("expired") and (_s.get("last_msg_at") or "")[:5] != time.strftime("%m-%d"):
+                    _ilx.send_text("🫀 每日心跳提醒: 请回复任意消息(如「1」)激活微信推送通道, 防止 token 24h 过期后布防告警失联")
+                _hbc["_hb_date"] = time.strftime("%Y-%m-%d")
+                _save(_hbc)
+        except Exception as _e:
+            _log("心跳异常: %r" % _e)
         time.sleep(20)
 
 def start():
@@ -235,3 +248,15 @@ def start():
     if _STARTED: return
     _STARTED = True
     threading.Thread(target=_loop, daemon=True, name="sentinel").start()
+def _cleanup_captures(keep_days=7):
+    """v1.6.3: 抓拍留存清理(默认7天), 防 captures 无限膨胀"""
+    try:
+        if not CAPDIR.is_dir(): return
+        cut = time.time() - keep_days * 86400
+        n = 0
+        for f in CAPDIR.glob("*.jpg"):
+            try:
+                if f.stat().st_mtime < cut: f.unlink(); n += 1
+            except Exception: pass
+        if n: _log("清理过期抓拍 %d 张(>%d天)" % (n, keep_days))
+    except Exception: pass
