@@ -470,12 +470,12 @@ def _dispatch(text):
             lines = ["📋 待审批 %d 项:" % len(pend)]
             lines += ["[%s] %s (%d分钟前)" % (a["id"], (a.get("cmd") or "")[:60], int((time.time() - a.get("ts", 0)) / 60)) for a in pend[:6]]
             send_text(chr(10).join(lines)); return
-        _m3 = _re.match(r"^(批准|拒绝)\s+([0-9a-fA-F]{4,8})$", t)
+        _m3 = _re.match(r"^(批准|拒绝)\s*([0-9a-fA-F]{4,8})$", t)
         if _m3:
             r = _sb.approve(_m3.group(2).lower(), deny=(_m3.group(1) == "拒绝"))
             out = (r.get("output") or "").strip()
             send_text("%s %s\n%s%s" % (_m3.group(1), _m3.group(2), r.get("detail") or "", (chr(10) + "输出: " + out[:900]) if out else "")); return
-        _m4 = _re.match(r"^(?:沙箱|sh)\s+(.+)$", t, _re.I)
+        _m4 = _re.match(r"^(?:沙箱|sh)\s*(.+)$", t, _re.I)
         if _m4:
             r = _sb.request(_m4.group(1).strip(), src="wechat")
             md = r.get("mode")
