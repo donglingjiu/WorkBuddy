@@ -10,6 +10,8 @@ from backend.skills import manager as skills
 from backend.scheduler import tasks as sch
 from backend.connectors.notify import push_all
 from backend.connectors import wechat_ilink as il
+from backend.connectors import wechat_push as sc
+from backend.scheduler import sentinel as sn
 router = APIRouter(prefix="/api")
 _sessions = {}
 _order = []
@@ -33,7 +35,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.5.0-p5"}
+async def health(): return {"status": "ok", "version": "1.6.0"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -173,6 +175,19 @@ async def il_unbind():
     r = il.unbind()
     return {"ok": True, "state": il.state()}
 
+@router.get("/sentinel/config")
+async def sn_get(): return sn.state()
+@router.post("/sentinel/config")
+async def sn_set(inp: dict): return sn.update_config(inp)
+@router.post("/sentinel/test")
+async def sn_test(): return sn.test_trigger()
+@router.get("/serverchan/state")
+async def sc_state(): return {"configured": sc.configured()}
+@router.post("/serverchan/config")
+async def sc_set(inp: dict):
+    sc.set_key(str(inp.get("sendkey", "")))
+    return {"configured": sc.configured()}
+
 @router.get("/files/list")
 async def files_list(path: str = "."):
     root = Path(path)
@@ -245,3 +260,6 @@ async def notify_test(channel: str = "desktop"):
 
 # v1.5.0: 启动 iLink 收消息长轮询守护线程
 il.start_poll()
+
+# v1.6.0: 启动布防看门狗守护线程
+sn.start()

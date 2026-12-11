@@ -195,8 +195,9 @@ def send_text(text):
             with _LOCK:
                 c = _cred(); c["expired"] = True; _save_cred(c)
             return {"ok": False, "detail": "会话过期(-14), 请重新扫码绑定"}
-        if ret == 0:
-            return {"ok": True, "detail": "已发送"}
+        mid = d.get("message_id") if isinstance(d, dict) else None
+        if ret == 0 or mid:
+            return {"ok": True, "detail": "已发送 id=%s" % (mid or "")}
         if ret == -2:
             return {"ok": False, "detail": "ret=-2 多为 context_token 失效 —— 请在微信里重新发一条消息激活后再试"}
         return {"ok": False, "detail": "ret=%s %s" % (ret, json.dumps(d, ensure_ascii=False)[:150])}

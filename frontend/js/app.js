@@ -516,3 +516,100 @@ window.fetch = async function(url, opts){
   }
   if(document.readyState === 'loading'){ document.addEventListener('DOMContentLoaded', boot); } else { boot(); }
 })();
+// ===== v1.6.0 夜间布防看门狗卡 =====
+(function sentinelCard(){
+  let tries = 0;
+  function findPanel(){
+    let nav = [...document.querySelectorAll('.nav-item')].find(b => /连接器/.test(b.textContent || ''));
+    if(nav){
+      const dp = nav.dataset.panel || '';
+      const p = document.getElementById('panel-' + dp) || document.getElementById(dp);
+      if(p) return p;
+    }
+    return [...document.querySelectorAll('.panel')].find(s =>
+      /连接器|Webhook/i.test((s.querySelector('h2,h3') || {textContent:''}).textContent || '')) || null;
+  }
+  function mount(){
+    const panel = findPanel();
+    if(!panel) return false;
+    if(panel.querySelector('.sn-card')) return true;
+    const div = document.createElement('div');
+    div.className = 'card sn-card';
+    div.innerHTML =
+      '<h3>🛡️ 夜间布防看门狗</h3>' +
+      '<div class="sn-state meta">加载中…</div>' +
+      '<label style="display:block;margin:6px 0"><input type="checkbox" class="sn-enabled"> 启用布防(默认关)</label>' +
+      '<div>时间窗: <input type="number" class="sn-start" min="0" max="23" style="width:52px"> 点 至 <input type="number" class="sn-end" min="0" max="23" style="width:52px"> 点 (支持跨午夜)</div>' +
+      '<label style="display:block;margin:6px 0"><input type="checkbox" class="sn-camera"> 摄像头抓拍</label>' +
+      '<div style="margin:6px 0">监控目录(逗号分隔, 留空默认桌面+文档):<input type="text" class="sn-dirs" style="width:96%"></div>' +
+      '<div style="margin:6px 0">Server酱 SendKey(降级通道, 可选): <input type="text" class="sn-key" placeholder="SCT…" style="width:220px"></div>' +
+      '<div class="actions">' +
+        '<button class="primary sn-save">💾 保存布防配置</button>' +
+        '<button class="ghost sn-test">🧪 测试布防(忽略时间窗)</button></div>' +
+      '<div class="meta" style="margin-top:6px">⚠️ 合规边界: 仅限本人设备、本人布防、自己监控自己。触发: 时间窗内键鼠活动 → 抓拍+文件变更diff → 微信推送(iLink优先/Server酱兜底), 冷却10分钟, 单晚上限5条。</div>';
+    panel.appendChild(div);
+    wire(div);
+    return true;
+  }
+  function wire(div){
+    let loaded = false;
+    const stEl = div.querySelector('.sn-state');
+    const refresh = async () => {
+      try{
+        const s = await fetch('/api/sentinel/config').then(x => x.json());
+        const cfg = s.config || {}, rt = s.runtime || {};
+        if(!loaded){
+          loaded = true;
+          div.querySelector('.sn-enabled').checked = !!cfg.enabled;
+          div.querySelector('.sn-start').value = cfg.start_hour;
+          div.querySelector('.sn-end').value = cfg.end_hour;
+          div.querySelector('.sn-camera').checked = !!cfg.camera;
+          div.querySelector('.sn-dirs').value = (cfg.watch_dirs || []).join(', ');
+        }
+        stEl.innerHTML = (rt.armed_now ? '🔴 布防中(时间窗内)' : (cfg.enabled ? '🟡 已启用·窗外待命' : '⚪ 未启用')) +
+          ' · 基线快照 ' + (rt.snapshot_files || 0) + ' 文件' +
+          (rt.last_trigger ? ' · 上次触发 ' + rt.last_trigger : '') +
+          (rt.last_push ? ' · 上次推送 ' + rt.last_push : '');
+      }catch(e){ stEl.textContent = '状态加载失败: ' + e.message; }
+    };
+    div.querySelector('.sn-save').onclick = async () => {
+      const btn = div.querySelector('.sn-save'); btn.disabled = true;
+      try{
+        const body = {
+          enabled: div.querySelector('.sn-enabled').checked,
+          start_hour: parseInt(div.querySelector('.sn-start').value || '18'),
+          end_hour: parseInt(div.querySelector('.sn-end').value || '8'),
+          camera: div.querySelector('.sn-camera').checked,
+          watch_dirs: div.querySelector('.sn-dirs').value
+        };
+        const r = await fetch('/api/sentinel/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+        if(!r.ok){ const d = await r.json().catch(() => ({})); alert('保存失败: ' + (d.detail || r.status)); }
+        else{
+          const key = div.querySelector('.sn-key').value.trim();
+          if(key) await fetch('/api/serverchan/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({sendkey: key})});
+          alert('✅ 布防配置已保存');
+        }
+        refresh();
+      }finally{ btn.disabled = false; }
+    };
+    div.querySelector('.sn-test').onclick = async () => {
+      const btn = div.querySelector('.sn-test'); btn.disabled = true;
+      try{
+        const r = await fetch('/api/sentinel/test', {method:'POST'}).then(x => x.json());
+        const p = r.pushed || {};
+        alert('测试触发完成\n推送: ' + (p.via || 'none') + (p.detail ? (' (' + p.detail + ')') : '') +
+          '\n抓拍: ' + (r.capture || r.capture_err || '未启用') +
+          '\n文件变更: +' + (r.changes.add || 0) + ' ~' + (r.changes.mod || 0) + ' -' + (r.changes.del || 0));
+      }catch(e){ alert('测试失败: ' + e.message); }
+      finally{ btn.disabled = false; }
+    };
+    refresh();
+    setInterval(refresh, 20000);
+  }
+  function boot(){
+    if(mount()) return;
+    if(++tries > 40){ console.warn('[sentinelCard] 面板定位失败'); return; }
+    setTimeout(boot, 1500);
+  }
+  if(document.readyState === 'loading'){ document.addEventListener('DOMContentLoaded', boot); } else { boot(); }
+})();
