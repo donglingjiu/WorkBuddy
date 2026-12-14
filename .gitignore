@@ -7,3 +7,5 @@ all_code.txt
 _p19*.py
 _gate*.ps1
 _probe*.py
+_*.py
+_*.ps1
