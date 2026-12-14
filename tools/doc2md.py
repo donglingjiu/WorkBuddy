@@ -1,10 +1,14 @@
 ﻿# -*- coding: utf-8 -*-
-"""doc2md - 万能文档转 md 沉淀工具 (WorkBuddy 知识库一期)
-用法: python tools/doc2md.py <文件> [--outdir 目录]   退出码: 0=OK  2=未支持格式
+"""doc2md v2 - 万能文档转 md 沉淀工具
+退出码: 0=OK  2=UNSUPPORTED(原文件留 _raw)  3=ERR(可重试, 留收件箱)  1=用法错误
 """
-import os, sys, csv, re, html as H, datetime
+import os, sys, csv, re, json, html as H, datetime, urllib.request
 
 MAX_ROWS = 500
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+class ConvErr(Exception):
+    pass  # 可重试错误(网络/限流/API) -> ERR
 
 def esc(s):
     return str(s or "").replace("|", "\\|").replace("\n", " ").strip()
@@ -72,8 +76,89 @@ def c_csv(p):
 def c_text(p):
     return open(p, encoding="utf-8", errors="ignore").read()
 
+# ---- v2: 图片 -> GLM-4V-Flash (key 自动定位 backend config) ----
+def _vision_key():
+    try:
+        sys.path.insert(0, ROOT)
+        from backend import config as C
+        for mid in ("glm-4v-flash", "glm-4v", "glm-4v-plus", "vision"):
+            try:
+                k = C.model_api_key(mid)
+            except Exception:
+                k = ""
+            if k:
+                print("[vision] 使用 api_keys[%s]" % mid)
+                return k
+        for v in (C.get("api_keys") or {}).values():
+            if v:
+                print("[vision] 使用 api_keys 首个可用 key")
+                return v
+    except Exception as e:
+        print("[vision] backend.config 不可用:", e)
+    try:
+        import yaml
+        d = yaml.safe_load(open(os.path.join(ROOT, "config", "config.yaml"), encoding="utf-8")) or {}
+        for v in (d.get("api_keys") or {}).values():
+            if v:
+                return v
+    except Exception as e:
+        print("[vision] config.yaml 不可用:", e)
+    return ""
+
+def c_image(p):
+    key = _vision_key()
+    if not key:
+        raise ConvErr("未找到智谱 API key(config.api_keys 为空?)")
+    import base64
+    ext = os.path.splitext(p)[1].lower().lstrip(".")
+    mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+            "webp": "image/webp", "bmp": "image/bmp", "gif": "image/gif"}.get(ext, "image/jpeg")
+    b64 = base64.b64encode(open(p, "rb").read()).decode()
+    payload = {
+        "model": "glm-4v-flash", "temperature": 0.1,
+        "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": b64}},
+            {"type": "text", "text": "请用markdown输出两个小节: '## 文字内容'(OCR图中全部文字, 保持原结构, 无文字写(无)) 和 '## 内容描述'(2-3句话描述这张图片)"}]}],
+    }
+    req = urllib.request.Request(
+        "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        d = json.loads(r.read().decode("utf-8"))
+    txt = ((d.get("choices") or [{}])[0].get("message") or {}).get("content", "")
+    if not txt:
+        raise ConvErr("视觉模型空回复: " + json.dumps(d, ensure_ascii=False)[:200])
+    return txt
+
+# ---- v2: .doc -> Word COM 转 docx 再解析 ----
+def c_doc(p):
+    tmp = os.path.join(os.environ.get("TEMP", os.getcwd()), "doc2md_tmp.docx")
+    try:
+        import win32com.client as w
+        word = w.Dispatch("Word.Application")
+        word.Visible = False
+        doc = word.Documents.Open(os.path.abspath(p))
+        doc.SaveAs2(os.path.abspath(tmp), FileFormat=16)
+        doc.Close(False)
+        word.Quit()
+        return c_docx(tmp)
+    except ImportError:
+        print("UNSUPPORTED: .doc 需要 pywin32(未安装)")
+        sys.exit(2)
+    except Exception as e:
+        print("UNSUPPORTED: .doc 转换失败(本机装 Word 了吗?): %s" % e)
+        sys.exit(2)
+    finally:
+        try:
+            if os.path.exists(tmp): os.remove(tmp)
+        except Exception:
+            pass
+
 CONV = {"docx": c_docx, "pdf": c_pdf, "xlsx": c_xlsx, "pptx": c_pptx,
-        "html": c_html, "htm": c_html, "csv": c_csv,
+        "html": c_html, "htm": c_html, "csv": c_csv, "doc": c_doc,
+        "jpg": c_image, "jpeg": c_image, "png": c_image, "webp": c_image,
+        "bmp": c_image, "gif": c_image,
         "txt": c_text, "md": c_text, "log": c_text, "json": c_text,
         "py": c_text, "js": c_text, "css": c_text, "java": c_text, "ts": c_text}
 
@@ -91,7 +176,14 @@ def main():
     ext = os.path.splitext(src)[1].lower().lstrip(".")
     if ext not in CONV:
         print("UNSUPPORTED: ." + ext); sys.exit(2)
-    body = CONV[ext](src)
+    try:
+        body = CONV[ext](src)
+    except SystemExit:
+        raise
+    except ConvErr as e:
+        print("ERR: %s" % e); sys.exit(3)
+    except Exception as e:
+        print("ERR: %s: %s" % (type(e).__name__, e)); sys.exit(3)
     name = os.path.splitext(os.path.basename(src))[0]
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     md = ("# %s\n\n> 来源: %s · 格式: %s · 沉淀: %s · 提取: %d 字符\n\n%s\n"
