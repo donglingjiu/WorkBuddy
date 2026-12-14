@@ -36,7 +36,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.9.5.1"}
+async def health(): return {"status": "ok", "version": "1.9.6"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -53,6 +53,16 @@ async def set_key(inp: KeyIn):
             if r.get("key_env") == env_name and mid != inp.model:
                 cfg.set_model_api_key(mid, inp.key)
     return {"ok": True}
+class ModelDefaultIn(BaseModel):
+    model: str
+
+@router.post("/config/model-default")
+async def set_model_default(inp: ModelDefaultIn):
+    if inp.model not in cfg.models_registry():
+        return {"ok": False, "error": "未知模型: %s" % inp.model}
+    cfg.set_default_model(inp.model)
+    return {"ok": True, "default": inp.model}
+
 @router.websocket("/ws")
 async def ws_ep(ws: WebSocket):
     await ws.accept()

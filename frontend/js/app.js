@@ -613,3 +613,24 @@ window.fetch = async function(url, opts){
   }
   if(document.readyState === 'loading'){ document.addEventListener('DOMContentLoaded', boot); } else { boot(); }
 })();
+
+// ===== v1.9.6: 模型选择即全局开关 (勾选=定时任务跟随; 不勾=仅聊天) =====
+(function(){
+  const sel = document.getElementById("model-select");
+  if(!sel) { console.warn("[v1.9.6] model-select 未找到, 开关未挂载"); return; }
+  const wrap = document.createElement("label");
+  wrap.style.cssText = "display:inline-flex;align-items:center;gap:4px;font-size:12px;opacity:.85;margin-left:8px;cursor:pointer";
+  const cb = document.createElement("input");
+  cb.type = "checkbox"; cb.checked = true;
+  cb.title = "勾选: 修改模型时定时任务一起切换; 不勾: 仅聊天会话生效";
+  wrap.appendChild(cb);
+  wrap.appendChild(document.createTextNode("同步定时任务"));
+  sel.parentNode.insertBefore(wrap, sel.nextSibling);
+  sel.addEventListener("change", async () => {
+    if(!cb.checked) return;
+    try {
+      const r = await fetch("/api/config/model-default", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({model: sel.value})});
+      console.log("[v1.9.6] 全局默认已持久化:", await r.json());
+    } catch(e) { console.warn("[v1.9.6] 持久化失败:", e); }
+  });
+})();

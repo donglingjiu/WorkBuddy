@@ -50,3 +50,10 @@ def model_api_key(mid):
     return ""
 def set_model_api_key(mid, key):
     keys = get("api_keys") or {}; keys[mid] = key; save("api_keys", keys)
+
+def set_default_model(mid):
+    # v1.9.6: UI模型选择持久化 — 写models.yaml并失效mtime缓存; 任务(model为空)经default_model()自动跟随
+    d = _load_models() or {}
+    d["default_model"] = mid
+    _mf.write_text(yaml.safe_dump(d, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    _mcache["mtime"] = None
