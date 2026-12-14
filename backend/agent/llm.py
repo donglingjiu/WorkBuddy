@@ -16,21 +16,21 @@ async def chat_stream(messages, model_id, on_delta=None, temperature=0.3, max_to
         try:
             async with httpx.AsyncClient(timeout=120) as client:
                 async with client.stream("POST", base + "/chat/completions", json=payload, headers=headers) as resp:
-                if resp.status_code == 429:
-                    body = (await resp.aread()).decode("utf-8", "replace")[:400]
-                    biz = ""
-                    try:
-                        biz = str((json.loads(body).get("error") or {}).get("code") or "")
-                    except Exception:
-                        pass
-                    if biz in ("1113", "1308", "1310", "1313"):
-                        raise LLMError("%s 429[%s] 额度/欠费类限流, 重试无效(查控制台用量与费用明细): %s" % (reg.get("name"), biz, body[:200]))
-                    if attempt < max_retries:
-                        _ra = resp.headers.get("Retry-After", "")
-                        wait = float(_ra) if (_ra and _ra.replace(".", "").isdigit()) else 2 * (2 ** attempt)
-                        await asyncio.sleep(wait + random.uniform(0, wait * 0.5))
-                        continue
-                    raise LLMError("%s 限流429[%s]: %s (已重试%d次)" % (reg.get("name"), biz, body[:200], max_retries))
+                    if resp.status_code == 429:
+                        body = (await resp.aread()).decode("utf-8", "replace")[:400]
+                        biz = ""
+                        try:
+                            biz = str((json.loads(body).get("error") or {}).get("code") or "")
+                        except Exception:
+                            pass
+                        if biz in ("1113", "1308", "1310", "1313"):
+                            raise LLMError("%s 429[%s] 额度/欠费类限流, 重试无效(查控制台用量与费用明细): %s" % (reg.get("name"), biz, body[:200]))
+                        if attempt < max_retries:
+                            _ra = resp.headers.get("Retry-After", "")
+                            wait = float(_ra) if (_ra and _ra.replace(".", "").isdigit()) else 2 * (2 ** attempt)
+                            await asyncio.sleep(wait + random.uniform(0, wait * 0.5))
+                            continue
+                        raise LLMError("%s 限流429[%s]: %s (已重试%d次)" % (reg.get("name"), biz, body[:200], max_retries))
                     if resp.status_code != 200:
                         body = (await resp.aread()).decode("utf-8", "replace")[:400]
                         raise LLMError("%s HTTP %s: %s" % (reg.get("name"), resp.status_code, body))
