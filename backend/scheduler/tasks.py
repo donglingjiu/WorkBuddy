@@ -1,3 +1,6 @@
+import fnmatch
+import time
+import os
 import re
 import json, asyncio
 from datetime import datetime
@@ -32,7 +35,7 @@ def list_tasks():
         t2["next_run"] = next_run(t["id"])
         out.append(t2)
     return out
-def add_task(name, cron, workspace, prompt, push=None, model=""):
+def add_task(name, cron, workspace, prompt, push=None, model="", watch_dir="", watch_pattern="*"):
     errors = []
     if not name or not name.strip(): errors.append("任务名不能为空")
     if not prompt or not prompt.strip(): errors.append("任务指令不能为空")
@@ -46,6 +49,8 @@ def add_task(name, cron, workspace, prompt, push=None, model=""):
     t = {"id": "task_%d" % int(datetime.now().timestamp()), "name": name.strip(), "cron": cron,
          "workspace": workspace.strip(), "prompt": prompt.strip(),
          "model": (model or "").strip(), "push_channel": push or ["desktop"],
+         "watch_dir": (watch_dir or "").strip(),
+         "watch_pattern": (watch_pattern or "*").strip() or "*",
          "enabled": True, "last_run": None, "last_status": None, "last_message": None}
     ts = _load(); ts.append(t); _save(ts); _sched(t); return t
 def update_task(tid, **kw):
@@ -107,7 +112,7 @@ def recent_log(tid, limit=8000):
         return "（读取日志目录异常）"
     if not files: return "（暂无运行日志，先点「立即运行」生成一次）"
     return files[0].read_text(encoding="utf-8", errors="replace")[-limit:]
-async def run_task(tid, manual=True):
+async def run_task(tid, manual=True, via_watch=False):
     from backend.agent.core import AgentSession
     from backend.connectors.notify import push_all
     t = next((x for x in _load() if x["id"] == tid), None)
@@ -136,7 +141,7 @@ async def run_task(tid, manual=True):
     update_task(tid, last_run=datetime.now().isoformat(timespec="seconds"),
                 last_status=status, last_message=message)
     tail = "完成 ✓ %s" % message if ok else ("已被中止" if aborted else message)
-    await push_all("WorkBuddy 定时任务【%s】" % t["name"], tail, t.get("push_channel", ["desktop"]))
+    await push_all("WorkBuddy 定时任务【%s】" % t["name"], tail, (t.get("push_channel", ["desktop"]) if not via_watch else [c for c in t.get("push_channel", ["desktop"]) if c != "wechat"]))
 def edit_task(tid, **kw):
     ts = _load()
     for t in ts:
@@ -192,5 +197,46 @@ def start():
     scheduler.start()
     for t in _load():
         _sched(t)
+    scheduler.add_job(_watch_tick, "interval", seconds=30, id="_watch", max_instances=1, coalesce=True)
+    print("[watch] 任务级监控已注册(30秒节拍, 首扫建基线不触发)")
 def shutdown():
     if scheduler.running: scheduler.shutdown(wait=False)
+
+# v1.10.0: 任务级 file-watch 触发器 (30秒轮询 / 90秒写完年龄 / 基线去重 / 运行锁)
+_WATCH_BASELINE = {}
+_WATCH_INFLIGHT = set()
+
+
+async def _watch_run(tid):
+    try:
+        await run_task(tid, False, True)
+    except Exception as e:
+        print("[watch] run_task", tid, "异常:", e)
+    finally:
+        _WATCH_INFLIGHT.discard(tid)
+
+
+async def _watch_tick():
+    try:
+        for t in _load():
+            wd = (t.get("watch_dir") or "").strip()
+            if not wd or not t.get("enabled") or not os.path.isdir(wd):
+                continue
+            pat = (t.get("watch_pattern") or "*").strip() or "*"
+            try:
+                cur = {n for n in os.listdir(wd) if fnmatch.fnmatch(n, pat) and os.path.isfile(os.path.join(wd, n))}
+            except Exception:
+                continue
+            aged = {n for n in cur if (time.time() - os.path.getmtime(os.path.join(wd, n))) > 90}
+            prev = _WATCH_BASELINE.get(t["id"])
+            if prev is None:
+                _WATCH_BASELINE[t["id"]] = aged
+                continue
+            new = aged - prev
+            _WATCH_BASELINE[t["id"]] = aged
+            if new and t["id"] not in _WATCH_INFLIGHT:
+                _WATCH_INFLIGHT.add(t["id"])
+                print("[watch]", wd, "新文件", len(new), "个 -> 触发任务", t.get("name"))
+                asyncio.create_task(_watch_run(t["id"]))
+    except Exception as e:
+        print("[watch] tick 异常:", e)

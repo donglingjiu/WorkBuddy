@@ -221,7 +221,7 @@ $("#btn-task-add").onclick = async () => {
   }
   const res = await fetch("/api/tasks", {method:"POST", headers:{"Content-Type":"application/json"},
     body: JSON.stringify({name: name, cron: cron, workspace: ws2, prompt: prompt, model: $(`#tk-model`).value,
-      push_channel: (["desktop","wecom","feishu","dingtalk","wechat"].filter(k => $( "#tk-" + (k === "desktop" ? "desktop" : k)).checked))})});
+      watch_dir: $("#tk-watch").value.trim(), watch_pattern: $("#tk-watchpat").value.trim() || "*", push_channel: (["desktop","wecom","feishu","dingtalk","wechat"].filter(k => $( "#tk-" + (k === "desktop" ? "desktop" : k)).checked))})});
   if(!res.ok){
     const e = await res.json().catch(() => ({}));
     alert("创建失败: " + (e.detail || ("HTTP " + res.status)));
@@ -330,7 +330,7 @@ window._editLoad = async function(tid){
     editTaskId = t.id;
     const setv = (sel, v) => { const e = document.querySelector(sel); if(e) e.value = v; };
     setv('#tk-name', t.name); setv('#tk-cron', t.cron);
-    setv('#tk-prompt', t.prompt); setv('#tk-model', t.model || '');
+    setv('#tk-prompt', t.prompt); setv('#tk-model', t.model || '');; setv('#tk-watch', t.watch_dir || ''); setv('#tk-watchpat', t.watch_pattern || '*')
     // v1.4.1 工作空间回填：ID 不可假设，按 placeholder 锚定 + 兜底链
     const wsInp = document.querySelector('#panel-tasks input[placeholder*="工作空间"]') || document.querySelector('#tk-workspace');
     if(wsInp) wsInp.value = t.workspace || localStorage.getItem('wb_ws') || '';
@@ -349,7 +349,7 @@ window._editLoad = async function(tid){
         if(hit) cb.checked = chans.indexOf(hit[1]) >= 0;
       });
     }catch(e){}
-    setv('#tk-model', t.model || '');
+    setv('#tk-model', t.model || '');; setv('#tk-watch', t.watch_dir || ''); setv('#tk-watchpat', t.watch_pattern || '*')
     setSubmitLabel();
     if(typeof msg === 'function') msg('sys', '✏️ 已进入编辑模式：修改后点「保存修改」提交（Cron 会重新校验并重新调度）');
     document.querySelectorAll('.nav-item').forEach(x => x.classList.toggle('active', x.dataset.panel === 'tasks'));

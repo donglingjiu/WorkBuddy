@@ -9,7 +9,7 @@
 <body>
 <div id="app">
 <header id="topbar">
-  <div class="logo"><span class="logo-dot"></span>WorkBuddy <small>v1.9.8</small></div>
+  <div class="logo"><span class="logo-dot"></span>WorkBuddy <small>v1.10.0</small></div>
   <div class="top-right">
     <span id="conn-dot" class="dot off"></span><span id="conn-text">连接中…</span>
     <button id="btn-env" class="ghost">环境探测</button>
@@ -72,6 +72,8 @@
     <input id="tk-cron" placeholder="Cron 表达式（分 时 日 月 周），如 */10 * * * *">
     <select id="tk-model"><option value="">跟随默认</option></select>
     <input id="tk-ws" placeholder="工作空间绝对路径">
+    <input id="tk-watch" placeholder="监控目录（可选，留空=只按 Cron 跑）——出现新文件即自动触发">
+    <input id="tk-watchpat" placeholder="监控文件通配符（可选，默认 *，建议如 *.zip）">
     <textarea id="tk-prompt" rows="3" placeholder="任务指令（必填）—— Agent 每次触发时执行什么"></textarea>
     <div class="chk-row">
       <label><input type="checkbox" id="tk-desktop" checked>桌面通知</label>

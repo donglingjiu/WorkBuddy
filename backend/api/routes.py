@@ -33,10 +33,12 @@ class TaskIn(BaseModel):
     name: str; cron: str; workspace: str; prompt: str
     push_channel: list = ["desktop"]
     model: str = ""
+    watch_dir: str = ""
+    watch_pattern: str = "*"
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.9.8"}
+async def health(): return {"status": "ok", "version": "1.10.0"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")
@@ -246,18 +248,20 @@ async def get_tasks(): return sch.list_tasks()
 @router.post("/tasks")
 async def add_task(inp: TaskIn):
     try:
-        return sch.add_task(inp.name, inp.cron, inp.workspace, inp.prompt, inp.push_channel, inp.model)
+        return sch.add_task(inp.name, inp.cron, inp.workspace, inp.prompt, inp.push_channel, inp.model, inp.watch_dir, inp.watch_pattern)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 class TaskEdit(BaseModel):
     name: str; cron: str; workspace: str; prompt: str
     model: str = ""
+    watch_dir: str = ""
+    watch_pattern: str = "*"
     push_channel: list = ["desktop"]
 @router.put("/tasks/{tid}/edit")
 async def edit_task_ep(tid: str, inp: TaskEdit):
     try:
         t = sch.edit_task(tid, name=inp.name, cron=inp.cron, workspace=inp.workspace,
-                          prompt=inp.prompt, model=inp.model, push_channel=inp.push_channel)
+                          prompt=inp.prompt, model=inp.model, push_channel=inp.push_channel, watch_dir=inp.watch_dir, watch_pattern=inp.watch_pattern)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if t is None: raise HTTPException(status_code=404, detail="任务不存在")
