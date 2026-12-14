@@ -39,4 +39,4 @@ models:
     base_url: ''
     model: ''
     key_env: CUSTOM_API_KEY
-default_model: zhipu
+default_model: zhipu-flash53

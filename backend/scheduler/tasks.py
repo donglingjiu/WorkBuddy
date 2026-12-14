@@ -94,9 +94,12 @@ def _strip_sig(line):
 def _brief(line):
     try:
         d = json.loads(line.split("] ", 1)[1])
-        return (d.get("text") or d.get("message") or d.get("summary") or "")[:120]
+        return (d.get("text") or d.get("message") or d.get("summary") or "")[:200]
     except Exception:
-        return line[:120]
+        try:
+            return (_strip_sig(line.split("] ", 1)[1]) or "")[:200]
+        except Exception:
+            return line[:200]
 def recent_log(tid, limit=8000):
     try:
         files = sorted(LOG.glob(tid + "_*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
@@ -112,16 +115,18 @@ async def run_task(tid, manual=True):
     ws = Path(t["workspace"]); ws.mkdir(parents=True, exist_ok=True)
     mid = t.get("model") or cfg.default_model()
     logs = []
-    def emit(e, p): logs.append("[%s] %s" % (e, json.dumps(p, ensure_ascii=False)[:400]))
-    s = AgentSession(emit, ws, mid, "craft", interactive=False)
+    def emit(e, p): logs.append("[%s] %s" % (e, json.dumps(p, ensure_ascii=False)[:1200]))
+    s = AgentSession(emit, ws, mid, "craft", interactive=False, sandbox_dir=t.get("sandbox_dir") or "")
     await s.run(t["prompt"])
     aborted = any(l.startswith("[agent.aborted]") for l in logs)
     err = next((l for l in logs if l.startswith("[agent.error]")), None)
     fin = next((l for l in logs if l.startswith("[agent.final]")), None)
-    ok = bool(fin) and not aborted
-    status = "aborted" if aborted else ("success" if ok else "check_log")
+    blocked = any(("[cmd.done]" in l and '"code": -1' in l) for l in logs)
+    ok = bool(fin) and not aborted and not blocked
+    status = "aborted" if aborted else ("success" if ok else ("blocked" if blocked else "check_log"))
     if ok: message = _brief(_strip_sig(fin))
     elif aborted: message = "任务被用户中止"
+    elif blocked and fin: message = "完成△ 部分命令被安全策略拦截: " + _brief(_strip_sig(fin))
     elif err: message = "失败: " + _brief(_strip_sig(err))
     else: message = "未捕获完成信号，查看日志"
     f = LOG / ("%s_%s.log" % (tid, datetime.now().strftime("%Y%m%d_%H%M%S")))
@@ -167,10 +172,12 @@ def runs_history(tid, limit=20):
         aborted = any(l.startswith("[agent.aborted]") for l in lines)
         err = next((l for l in lines if l.startswith("[agent.error]")), None)
         fin = next((l for l in lines if l.startswith("[agent.final]")), None)
-        ok = bool(fin) and not aborted
-        status = "aborted" if aborted else ("success" if ok else "check_log")
+        blocked = any(("[cmd.done]" in l and '"code": -1' in l) for l in lines)
+        ok = bool(fin) and not aborted and not blocked
+        status = "aborted" if aborted else ("success" if ok else ("blocked" if blocked else "check_log"))
         if ok: message = _brief(_strip_sig(fin))
         elif aborted: message = "任务被用户中止"
+        elif blocked and fin: message = "完成△ 部分命令被安全策略拦截: " + _brief(_strip_sig(fin))
         elif err: message = "失败: " + _brief(_strip_sig(err))
         else: message = "未捕获完成信号"
         cmds = sum(1 for l in lines if l.startswith("[cmd.done]"))

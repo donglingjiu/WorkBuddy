@@ -34,12 +34,13 @@ def extract_json(text):
         try: return json.loads(s.replace("\n","\\n").replace("\t","\\t"))
         except Exception: return None
 class AgentSession:
-    def __init__(self, emit, workspace, model_id, mode="craft", session_id=None, interactive=True):
+    def __init__(self, emit, workspace, model_id, mode="craft", session_id=None, interactive=True, sandbox_dir=""):
         self.emit = emit; self.workspace = Path(workspace)
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.model_id = model_id; self.mode = mode; self.history = []
         self.steps = 0; self.running = False; self.aborted = False
         self.interactive = interactive
+        self.sandbox_dir = Path(sandbox_dir) if sandbox_dir else ""
         self.approvals = {}; self._procs = []
         self.approved_once = set(); self.full_access = False
         self.session_id = session_id or ("s_%d" % int(time.time()*1000))
@@ -88,12 +89,45 @@ class AgentSession:
         if v["risk"] == "blocked":
             self.emit("cmd.done", {"code": -1, "output": "[安全拦截] " + v["reason"], "command": command})
             return "[安全拦截] " + v["reason"]
-        w = safety.check_workspace(command, shell, self.workspace)
+        w = safety.check_workspace(command, shell, (getattr(self, "sandbox_dir", "") or self.workspace))
         if not w["ok"]:
             r = "[沙盒拦截] %s: %s" % (w["reason"], w["path"])
             self.emit("cmd.done", {"code": -1, "output": r, "command": command}); return r
-        if (v["risk"] == "high" and cfg.get("safety.require_approval_high", True)
-                and not self.full_access and command not in self.approved_once):
+        _appr = (v["risk"] == "high" and cfg.get("safety.require_approval_high", True)
+                and not self.full_access and command not in self.approved_once)
+        if _appr and not self.interactive and getattr(self, "sandbox_dir", ""):
+            # v1.9.7 任务级沙箱: 命令已按sandbox_dir过边界校验且非blocked, 高危词表放行+审计;
+            # BLACKLIST在blocked分支仍拦截, 沙箱目录外的敏感区被紧边界天然排除
+            import datetime as _dt, os as _os
+            _aud = {"ts": _dt.datetime.now().isoformat(timespec="seconds"),
+                    "session": self.session_id, "command": command[:300]}
+            try:
+                _os.makedirs("data", exist_ok=True)
+                with open(_os.path.join("data", "sandbox_audit.jsonl"), "a", encoding="utf-8") as _f:
+                    _f.write(json.dumps(_aud, ensure_ascii=False) + chr(10))
+            except Exception:
+                pass
+            _deny = ""
+            if re.search(r"\b(remove-item|erase|rd|rmdir|rmtree|unlink|clear-content|truncate|del)\b", command, re.I):
+                _deny = "显式删除类命令不在沙箱自动放行范围(防误删双保险)"
+            else:
+                _sbx = str(getattr(self, "sandbox_dir", "") or "")
+                if _sbx:
+                    _root = str(Path(_sbx).resolve()).lower().rstrip("\\")
+                    for _t in re.findall(r'[a-z]:[\\/][^\s]+', command, re.I):
+                        try:
+                            _tp = str(Path(_t).resolve()).lower().rstrip("\\")
+                        except Exception:
+                            continue
+                        if not _tp.startswith(_root):
+                            _deny = "路径越出沙箱: " + _t
+                            break
+            if _deny:
+                r = "[沙箱拦截] " + _deny + "；定时任务仅可在沙箱目录内移动/创建文件, 删除类操作需人工执行"
+                self.emit("cmd.done", {"code": -1, "output": r, "command": command[:200]})
+                return r
+            _appr = False
+        if _appr:
             if not self.interactive:
                 r = "[高危命令已自动拒绝] 定时任务无法人工审批；请调整任务指令避开删除/安装类命令，或在网页端手动执行该步骤。"
                 self.emit("cmd.done", {"code": -1, "output": r, "command": command})
