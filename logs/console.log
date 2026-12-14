@@ -1,8 +1,0 @@
-﻿[ilink 12-14 17:31:43] 守护线程启动, 等待绑定凭据...
-[sentinel 12-14 17:31:43] 守护线程启动(20秒轮询), 默认未布防 — 请在连接器页启用
-WorkBuddy 服务已启动: http://127.0.0.1:8718
-[trash-gc] 净化已注册(每小时: 超龄48h删 + 总量2GB封顶)
-[watch] 任务级监控已注册(30秒节拍, 首扫建基线不触发)
-ERROR:    [Errno 10048] error while attempting to bind on address ('127.0.0.1', 8718): 通常每个套接字地址(协议/网络地址/端口)只允许使用一次。
-[ilink 12-14 17:31:43] notifystart → HTTP 200 {"ret":0}
-[ilink 12-14 17:31:43] 开始轮询: 游标长度=104 base=https://ilinkai.weixin.qq.com ver=2.4.6/132102

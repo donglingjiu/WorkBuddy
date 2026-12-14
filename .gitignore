@@ -9,3 +9,4 @@ _gate*.ps1
 _probe*.py
 _*.py
 _*.ps1
+logs/

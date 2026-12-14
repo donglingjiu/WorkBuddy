@@ -225,6 +225,14 @@ def _handle_msg(m):
         c["expired"] = False
         _save_cred(c)
     if not text:
+        try:
+            from pathlib import Path as _P
+            _lp = _P(__file__).resolve().parents[2] / "logs"
+            _lp.mkdir(exist_ok=True)
+            (_lp / "last_message.json").write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+            _log("完整消息已落盘 logs/last_message.json")
+        except Exception as _e:
+            _log("消息落盘失败: %s" % _e)
         _log("消息文本提取为空, 完整结构: %s" % json.dumps(m, ensure_ascii=False)[:400])
         return
     _dispatch(text)
