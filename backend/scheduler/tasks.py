@@ -207,6 +207,8 @@ def shutdown():
 # v1.10.0: 任务级 file-watch 触发器 (30秒轮询 / 90秒写完年龄 / 基线去重 / 运行锁)
 _WATCH_BASELINE = {}
 _WATCH_INFLIGHT = set()
+_WATCH_LAST_FIRE = {}
+_WATCH_COOLDOWN_MIN = 60  # watch触发冷静期(分钟): 期内跳过但基线照记, 文件由cron/下次触发集中处理
 
 
 async def _watch_run(tid):
@@ -237,6 +239,11 @@ async def _watch_tick():
             new = aged - prev
             _WATCH_BASELINE[t["id"]] = aged
             if new and t["id"] not in _WATCH_INFLIGHT:
+                _now = time.time()
+                if _now - _WATCH_LAST_FIRE.get(t["id"], 0) < _WATCH_COOLDOWN_MIN * 60:
+                    print("[watch]", t.get("name"), "冷静期内, 合并到下次触发")
+                    continue
+                _WATCH_LAST_FIRE[t["id"]] = _now
                 _WATCH_INFLIGHT.add(t["id"])
                 print("[watch]", wd, "新文件", len(new), "个 -> 触发任务", t.get("name"))
                 asyncio.create_task(_watch_run(t["id"]))
