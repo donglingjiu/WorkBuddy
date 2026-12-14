@@ -38,7 +38,7 @@ class TaskIn(BaseModel):
 class KeyIn(BaseModel):
     model: str; key: str
 @router.get("/health")
-async def health(): return {"status": "ok", "version": "1.10.0"}
+async def health(): return {"status": "ok", "version": "1.10.1"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
 @router.get("/models")

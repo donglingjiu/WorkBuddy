@@ -198,6 +198,8 @@ def start():
     for t in _load():
         _sched(t)
     scheduler.add_job(_watch_tick, "interval", seconds=30, id="_watch", max_instances=1, coalesce=True)
+    scheduler.add_job(_trash_gc_tick, "interval", hours=1, id="_trashgc", max_instances=1, coalesce=True)
+    print("[trash-gc] 净化已注册(每小时: 超龄48h删 + 总量2GB封顶)")
     print("[watch] 任务级监控已注册(30秒节拍, 首扫建基线不触发)")
 def shutdown():
     if scheduler.running: scheduler.shutdown(wait=False)
@@ -240,3 +242,49 @@ async def _watch_tick():
                 asyncio.create_task(_watch_run(t["id"]))
     except Exception as e:
         print("[watch] tick 异常:", e)
+
+
+# v1.10.1: _trash 自动净化 GC (每小时; 超龄删 + 总量上限从旧删起)
+_TRASH_DIR = os.path.join(os.path.expanduser("~"), "_trash")
+_TRASH_MAX_AGE_H = 48
+_TRASH_MAX_GB = 2.0
+
+def _trash_gc_tick():
+    try:
+        if not os.path.isdir(_TRASH_DIR):
+            return
+        now = time.time()
+        cap = int(_TRASH_MAX_GB * 1024 * 1024 * 1024)
+        entries = []
+        total = 0
+        for n in os.listdir(_TRASH_DIR):
+            fp = os.path.join(_TRASH_DIR, n)
+            try:
+                if not os.path.isfile(fp):
+                    continue
+                st = os.stat(fp)
+                entries.append((st.st_mtime, st.st_size, fp))
+                total += st.st_size
+            except Exception:
+                continue
+        killed = 0
+        freed = 0
+        for mt, sz, fp in entries:
+            if now - mt > _TRASH_MAX_AGE_H * 3600 and os.path.exists(fp):
+                try:
+                    os.remove(fp); killed += 1; freed += sz; total -= sz
+                except Exception:
+                    pass
+        if total > cap:
+            for mt, sz, fp in sorted(entries):
+                if total <= cap:
+                    break
+                if os.path.exists(fp):
+                    try:
+                        os.remove(fp); killed += 1; freed += sz; total -= sz
+                    except Exception:
+                        pass
+        if killed:
+            print("[trash-gc] 清理 %d 个, 释放 %.1f MB, 剩余 %.2f GB" % (killed, freed / 1048576.0, total / 1073741824.0))
+    except Exception as e:
+        print("[trash-gc] 异常:", e)
