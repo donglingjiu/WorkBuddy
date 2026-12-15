@@ -41,6 +41,17 @@ def main():
         md = os.path.join(OUT, os.path.splitext(name)[0] + ".md")
         print("[%s] 转写中..." % name)
         try:
+            _rms = 0.0
+            try:
+                import wave as _wf
+                import numpy as _np
+                _wv = _wf.open(w, "rb")
+                _d = _np.frombuffer(_wv.readframes(_wv.getnframes()), dtype=_np.int16).astype("float64")
+                _wv.close()
+                _rms = float(_np.sqrt(_np.mean(_d * _d))) if _d.size else 0.0
+            except Exception:
+                pass
+            print("  [音源 RMS=%.1f]%s" % (_rms, "  <- 纯静音(静音/无声播放), loopback录到空气" if _rms < 50 else ""))
             segs, info = model.transcribe(w, language=a.lang, vad_filter=True)
             lines = ["# %s" % os.path.splitext(name)[0], "",
                      "- 时长: %.1f 分钟 | 模型: %s" % (info.duration / 60.0, a.model), ""]
@@ -49,7 +60,7 @@ def main():
                 lines.append("[%02d:%02d] %s" % (m, sec, s.text.strip()))
             open(md, "w", encoding="utf-8").write("\n".join(lines) + "\n")
             ok += 1
-            print("  -> %s (%d 段)" % (md, len(lines) - 5))
+            print("  -> %s (%d 段)%s" % (md, len(lines) - 4, "" if len(lines) > 4 else "  ⚠ 0段语音: 音源静音? loopback只录电脑播放的声音, 对麦克风说话录不到"))
         except Exception as e:
             print("  x 失败: %r" % e)
     print("完成: %d/%d 成功, 输出 %s" % (ok, len(todo), OUT))
