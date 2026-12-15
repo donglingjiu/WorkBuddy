@@ -1,7 +1,7 @@
 import asyncio, json, random, httpx
 from backend import config as cfg
 class LLMError(Exception): pass
-async def chat_stream(messages, model_id, on_delta=None, temperature=0.3, max_tokens=4096, max_retries=3, cancel_check=None):
+async def _chat_stream_one(messages, model_id, on_delta=None, temperature=0.3, max_tokens=4096, max_retries=3, cancel_check=None):
     reg = cfg.models_registry().get(model_id)
     if not reg: raise LLMError("未知模型: %s" % model_id)
     key = cfg.model_api_key(model_id)
@@ -55,3 +55,30 @@ async def chat_stream(messages, model_id, on_delta=None, temperature=0.3, max_to
                 continue
             raise LLMError("网络异常（已重试 %d 次）: %s" % (max_retries, e))
     return full
+
+# ===== v1.11.0 模型兜底链 (免费优先; 链表在此可调; 异源模型配key后在此手动加链尾) =====
+_FALLBACK_CHAINS = {
+    "zhipu-flash":   ["zhipu-flash53", "zhipu-plus", "zhipu54", "zhipu"],
+    "zhipu-flash53": ["zhipu-flash", "zhipu-plus", "zhipu54", "zhipu"],
+    "zhipu-plus":    ["zhipu-flash", "zhipu-flash53", "zhipu54", "zhipu"],
+    "zhipu54":       ["zhipu-flash", "zhipu-flash53", "zhipu-plus", "zhipu"],
+    "zhipu":         ["zhipu-flash", "zhipu-flash53", "zhipu-plus", "zhipu54"],
+}
+
+async def chat_stream(messages, model_id, on_delta=None, temperature=0.3, max_tokens=4096, max_retries=3, cancel_check=None):
+    reg_all = cfg.models_registry() or {}
+    chain = [model_id] + [m for m in _FALLBACK_CHAINS.get(model_id, [])
+                          if m != model_id and m in reg_all and cfg.model_api_key(m)]
+    tried, last = [], None
+    for mid in chain:
+        try:
+            out = await _chat_stream_one(messages, mid, on_delta=on_delta, temperature=temperature,
+                                         max_tokens=max_tokens, max_retries=max_retries, cancel_check=cancel_check)
+            if mid != model_id:
+                print("[llm] 已由备用模型 %s 兜底完成 (主选 %s 失败)" % (mid, model_id))
+            return out
+        except LLMError as e:
+            tried.append(mid)
+            last = e
+            print("[llm] %s 失败: %s" % (mid, str(e)[:120]))
+    raise LLMError("兜底链全灭[%s]: %s" % (">".join(tried), str(last)[:200]))
