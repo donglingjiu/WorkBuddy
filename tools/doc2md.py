@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """doc2md v2 - 万能文档转 md 沉淀工具
 退出码: 0=OK  2=UNSUPPORTED(原文件留 _raw)  3=ERR(可重试, 留收件箱)  1=用法错误
 """
@@ -173,6 +173,12 @@ def main():
         print("用法: python tools/doc2md.py <文件> [--outdir 目录]"); sys.exit(1)
     src = sys.argv[1]
     outdir = sys.argv[sys.argv.index("--outdir") + 1] if "--outdir" in sys.argv else os.getcwd()
+    force = "--force" in sys.argv
+    _out0 = os.path.join(outdir, os.path.splitext(os.path.basename(src))[0] + ".md")
+    if not force and os.path.exists(_out0):
+        print("EXISTS: %s (已沉淀, 跳过; --force 可覆盖)" % _out0)
+        sys.exit(0)
+
     ext = os.path.splitext(src)[1].lower().lstrip(".")
     if ext not in CONV:
         print("UNSUPPORTED: ." + ext); sys.exit(2)
