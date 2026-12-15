@@ -56,7 +56,7 @@ async def _chat_stream_one(messages, model_id, on_delta=None, temperature=0.3, m
             raise LLMError("网络异常（已重试 %d 次）: %s" % (max_retries, e))
     return full
 
-# ===== v1.11.0 模型兜底链 (免费优先; 链表在此可调; 异源模型配key后在此手动加链尾) =====
+# ===== v1.11.1 模型兜底链 (免费优先; 链表在此可调; 异源模型配key后在此手动加链尾) =====
 _FALLBACK_CHAINS = {
     "zhipu-flash":   ["zhipu-flash53", "zhipu-plus", "zhipu54", "zhipu"],
     "zhipu-flash53": ["zhipu-flash", "zhipu-plus", "zhipu54", "zhipu"],

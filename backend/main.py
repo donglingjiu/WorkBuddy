@@ -17,6 +17,8 @@ def serve():
         if cfg.get("scheduler.enabled", True):
             from backend.scheduler import tasks as sch
             sch.start()
+            from backend.scheduler import recording_pusher as _rpush
+            _rpush.start()  # 录音班报守护线程(班后摘要, 1条/晚)
         yield
         from backend.scheduler import tasks as sch2
         try: sch2.shutdown()
