@@ -8,7 +8,7 @@ import os, json, time, datetime, threading
 RECORD_DIR = os.path.join(os.path.expanduser("~"), "Recordings")
 LEDGER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "recorder_push.json")
 CHECK_INTERVAL = 60
-QUIET_MINUTES = 20
+QUIET_MINUTES = int(os.environ.get("PUSHER_QUIET_MIN", "20"))  # 测试钩子
 FAIL_BACKOFF = 600
 BPS = 32000
 

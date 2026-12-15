@@ -1,0 +1,59 @@
+# -*- coding: utf-8 -*-
+"""transcribe - 录音转写 (faster-whisper, 本地免费)
+用法: python tools/transcribe.py [--model small] [--date 20261215] [--lang zh]
+输出: ~/Recordings/transcripts/<wav名>.md (带[分:秒]时间戳; 同名已存在=跳过, 幂等)
+退出码: 0=OK 2=无待转 3=模型加载失败
+"""
+import os
+os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")  # 国内镜像, 必须在import前
+import sys, glob, argparse
+
+REC = os.path.join(os.path.expanduser("~"), "Recordings")
+OUT = os.path.join(REC, "transcripts")
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", default=REC)
+    ap.add_argument("--model", default="small")   # tiny=冒烟秒转 / small=夜转正选 / medium=慢但准
+    ap.add_argument("--date", default=None)
+    ap.add_argument("--lang", default="zh")
+    a = ap.parse_args()
+
+    os.makedirs(OUT, exist_ok=True)
+    wavs = sorted(glob.glob(os.path.join(a.dir, "*.wav")))
+    if a.date:
+        wavs = [w for w in wavs if a.date in os.path.basename(w)]
+    todo = [w for w in wavs if not os.path.exists(
+        os.path.join(OUT, os.path.splitext(os.path.basename(w))[0] + ".md"))]
+    if not todo:
+        print("无待转文件 (全部已转或目录空)"); return 2
+
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as e:
+        print("缺库: pip install faster-whisper (%r)" % e); return 3
+    print("加载模型 %s (首次会下载, tiny~75MB/small~460MB)..." % a.model)
+    model = WhisperModel(a.model, device="cpu", compute_type="int8")
+
+    ok = 0
+    for w in todo:
+        name = os.path.basename(w)
+        md = os.path.join(OUT, os.path.splitext(name)[0] + ".md")
+        print("[%s] 转写中..." % name)
+        try:
+            segs, info = model.transcribe(w, language=a.lang, vad_filter=True)
+            lines = ["# %s" % os.path.splitext(name)[0], "",
+                     "- 时长: %.1f 分钟 | 模型: %s" % (info.duration / 60.0, a.model), ""]
+            for s in segs:
+                m, sec = divmod(int(s.start), 60)
+                lines.append("[%02d:%02d] %s" % (m, sec, s.text.strip()))
+            open(md, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+            ok += 1
+            print("  -> %s (%d 段)" % (md, len(lines) - 5))
+        except Exception as e:
+            print("  x 失败: %r" % e)
+    print("完成: %d/%d 成功, 输出 %s" % (ok, len(todo), OUT))
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
