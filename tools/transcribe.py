@@ -51,7 +51,7 @@ def main():
                 _rms = float(_np.sqrt(_np.mean(_d * _d))) if _d.size else 0.0
             except Exception:
                 pass
-            print("  [音源 RMS=%.1f]%s" % (_rms, "  <- 纯静音(静音/无声播放), loopback录到空气" if _rms < 50 else ""))
+            print("  [音源 RMS=%.1f]%s" % (_rms, "  <- 纯静音(静音/无声播放), loopback录到空气" if _rms < 100 else ("" if _rms < 400 else "  <- 有实际内容")))
             segs, info = model.transcribe(w, language=a.lang, vad_filter=True)
             lines = ["# %s" % os.path.splitext(name)[0], "",
                      "- 时长: %.1f 分钟 | 模型: %s" % (info.duration / 60.0, a.model), ""]
