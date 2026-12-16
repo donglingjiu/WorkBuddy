@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """recording_pusher - 录音班次摘要推送 (v1.1)
 v1.1: send_text 返回 dict 不抛异常 -> 必须检查 res["ok"] 再记账 (修 v1 静默丢失bug)
       + 失败退避600秒防日志刷屏 + 启动挂载行(重启验证凭证)
@@ -65,7 +65,32 @@ def _loop():
                         backoff = FAIL_BACKOFF
         except Exception as e:
             print("[pusher] 循环异常: %r" % e)
-        time.sleep(CHECK_INTERVAL + backoff)
+        # --- v1.2: digest 晨报推送 (md落盘即推, 与wav班报解耦) ---
+    try:
+        import glob as _g
+        _dig = _g.glob(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "digest", "*.md"))
+        if _dig:
+            _new = max(_dig, key=os.path.getmtime)
+            _d = _load()
+            if os.path.basename(_new) not in _d.get("digest_sent", {}):
+                _txt = open(_new, encoding="utf-8").read().strip()
+                if len(_txt) > 1800:
+                    _txt = _txt[:1800] + "\n…(已截断, 完整版见 data/digest)"
+                _msg = "晨报 %s\n%s" % (os.path.basename(_new), _txt)
+                from backend.connectors import wechat_ilink as _W
+                try:
+                    _res = _W.send_text(_msg)
+                except Exception as _e:
+                    _res = {"ok": False, "detail": "异常 %r" % _e}
+                if isinstance(_res, dict) and _res.get("ok"):
+                    _d.setdefault("digest_sent", {})[os.path.basename(_new)] = datetime.datetime.now().isoformat(timespec="seconds")
+                    _save(_d)
+                    print("[pusher] 晨报已推: %s" % os.path.basename(_new))
+                else:
+                    print("[pusher] 晨报推送未成功(%s), 下轮重试" % (_res.get("detail") if isinstance(_res, dict) else repr(_res)))
+    except Exception as _e:
+        print("[pusher] digest检查异常: %r" % _e)
+    time.sleep(CHECK_INTERVAL + backoff)
 
 _started = False
 def start():

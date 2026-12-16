@@ -4,6 +4,18 @@
 输出: ~/Recordings/transcripts/<wav名>.md (带[分:秒]时间戳; 同名已存在=跳过, 幂等)
 退出码: 0=OK 2=无待转 3=模型加载失败
 """
+# --- P8a bootstrap: GBK管道雷与pythonw雷双拆 (同 vad 的 P3a 方案) ---
+import sys as _sys
+from pathlib import Path as _P
+_LOGD = _P(__file__).resolve().parent.parent / "data" / "logs"
+_LOGD.mkdir(parents=True, exist_ok=True)
+if _sys.stdout is None: _sys.stdout = open(_LOGD / "transcribe.log", "a", encoding="utf-8", buffering=1)
+if _sys.stderr is None: _sys.stderr = open(_LOGD / "transcribe.log", "a", encoding="utf-8", buffering=1)
+try:
+    _sys.stdout.reconfigure(errors="replace"); _sys.stderr.reconfigure(errors="replace")
+except Exception:
+    pass
+
 import os
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")  # 国内镜像, 必须在import前
 import sys, glob, argparse
