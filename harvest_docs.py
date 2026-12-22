@@ -59,7 +59,7 @@ PROMPT = ('你是文档归纳器。只输出JSON: {"tldr":"三句内摘要","poi
           '"tags":["标签≤5个"]}\n标题: {t}\n---\n{b}')
 
 async def _call(prompt: str) -> str:
-    from backend import llm                     # 复用重试梯子+兜底链
+    from backend.agent import llm                     # 复用重试梯子+兜底链
     msgs = [{"role":"user","content":prompt}]
     if hasattr(llm, "chat_stream"):
         return await llm.chat_stream(msgs, "zhipu-flash", temperature=0.2, max_tokens=1200)
@@ -69,7 +69,7 @@ async def _call(prompt: str) -> str:
 
 async def summarize(title: str, body: str) -> str:
     if len(body) > MAX_CHARS: body = body[:MAX_CHARS] + "\n...[截断]"
-    return await _call(PROMPT.format(t=title, b=body))
+    return await _call(PROMPT.replace("{t}", title).replace("{b}", body))
 
 def sink(p: Path, raw: str) -> Path:
     OUT.mkdir(parents=True, exist_ok=True)
@@ -85,6 +85,7 @@ def sink(p: Path, raw: str) -> Path:
     return dest
 
 def main():
+    OUT.mkdir(parents=True, exist_ok=True)
     done = set()
     if STATE.exists():
         done = {json.loads(l)["fp"] for l in STATE.read_text("utf-8").splitlines() if l.strip()}
