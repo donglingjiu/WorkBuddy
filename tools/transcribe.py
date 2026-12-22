@@ -64,7 +64,17 @@ def main():
             except Exception:
                 pass
             print("  [音源 RMS=%.1f]%s" % (_rms, "  <- 纯静音(静音/无声播放), loopback录到空气" if _rms < 100 else ("" if _rms < 400 else "  <- 有实际内容")))
-            segs, info = model.transcribe(w, language=a.lang, vad_filter=True)
+            segs_raw, info = model.transcribe(
+                w, language=a.lang, vad_filter=True,
+                vad_parameters=dict(min_silence_duration_ms=500, speech_pad_ms=200, max_speech_duration_s=28),
+                condition_on_previous_text=False,
+                temperature=0.0,
+                no_speech_threshold=0.45,
+                compression_ratio_threshold=2.0,
+            )
+            import re as _re_bad
+            _BAD = _re_bad.compile(r"字幕\s*by|Subtitles?\s*by|Amara\.org|请不吝点赞|谢谢观看|感谢观看|字幕制作|索兰娅")
+            segs = (s for s in segs_raw if not _BAD.search(s.text))
             lines = ["# %s" % os.path.splitext(name)[0], "",
                      "- 时长: %.1f 分钟 | 模型: %s" % (info.duration / 60.0, a.model), ""]
             for s in segs:
