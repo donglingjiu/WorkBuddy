@@ -65,32 +65,53 @@ def _loop():
                         backoff = FAIL_BACKOFF
         except Exception as e:
             print("[pusher] 循环异常: %r" % e)
-        # --- v1.2: digest 晨报推送 (md落盘即推, 与wav班报解耦) ---
-    try:
-        import glob as _g
-        _dig = _g.glob(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "digest", "*.md"))
-        if _dig:
-            _new = max(_dig, key=os.path.getmtime)
-            _d = _load()
-            if os.path.basename(_new) not in _d.get("digest_sent", {}):
-                _txt = open(_new, encoding="utf-8").read().strip()
-                if len(_txt) > 1800:
-                    _txt = _txt[:1800] + "\n…(已截断, 完整版见 data/digest)"
-                _msg = "晨报 %s\n%s" % (os.path.basename(_new), _txt)
-                from backend.connectors import wechat_ilink as _W
-                try:
-                    _res = _W.send_text(_msg)
-                except Exception as _e:
-                    _res = {"ok": False, "detail": "异常 %r" % _e}
-                if isinstance(_res, dict) and _res.get("ok"):
-                    _d.setdefault("digest_sent", {})[os.path.basename(_new)] = datetime.datetime.now().isoformat(timespec="seconds")
-                    _save(_d)
-                    print("[pusher] 晨报已推: %s" % os.path.basename(_new))
+        print("[trace] loop-tick", __import__("time").strftime("%H:%M:%S"), flush=True)
+        print("[trace] loop-tick", __import__("time").strftime("%H:%M:%S"), flush=True)
+        # --- v1.4: digest 晨报推送 (P27加固: utf-8-sig容错读取+毒文件隔离+全路径可见) ---
+        try:
+            import glob as _g
+            _dig = _g.glob(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "digest", "*.md"))
+            if _dig:
+                print("[trace] digest-block-enter glob-count=%d" % len(_dig), flush=True)
+                _d = _load()
+                _sent = _d.get("digest_sent", {})
+                _target = None
+                for _cand in sorted(_dig, key=os.path.getmtime, reverse=True):
+                    try:
+                        _txt = open(_cand, encoding="utf-8-sig").read().strip()
+                    except Exception as _re:
+                        try:
+                            os.rename(_cand, _cand + ".bad")
+                        except Exception:
+                            pass
+                        print("[trace] digest-quarantine %s (%r)" % (os.path.basename(_cand), _re), flush=True)
+                        continue
+                    if os.path.basename(_cand) in _sent:
+                        break
+                    _target = _cand
+                    break
+                if _target:
+                    if len(_txt) > 1800:
+                        _txt = _txt[:1800] + "\n…(已截断, 完整版见 data/digest)"
+                    _msg = "晨报 %s\n%s" % (os.path.basename(_target), _txt)
+                    from backend.connectors import wechat_ilink as _W
+                    try:
+                        _res = _W.send_text(_msg)
+                    except Exception as _e:
+                        _res = {"ok": False, "detail": "异常 %r" % _e}
+                    if isinstance(_res, dict) and _res.get("ok"):
+                        _d.setdefault("digest_sent", {})[os.path.basename(_target)] = datetime.datetime.now().isoformat(timespec="seconds")
+                        _save(_d)
+                        print("[pusher] 晨报已推: %s" % os.path.basename(_target), flush=True)
+                    else:
+                        print("[pusher] 晨报推送未成功(%s), 下轮重试" % (_res.get("detail") if isinstance(_res, dict) else repr(_res)), flush=True)
                 else:
-                    print("[pusher] 晨报推送未成功(%s), 下轮重试" % (_res.get("detail") if isinstance(_res, dict) else repr(_res)))
-    except Exception as _e:
-        print("[pusher] digest检查异常: %r" % _e)
-    time.sleep(CHECK_INTERVAL + backoff)
+                    print("[trace] digest-no-target", flush=True)
+            else:
+                print("[trace] digest-glob-empty", flush=True)
+        except Exception as _e:
+            print("[pusher] digest检查异常: %r" % _e, flush=True)
+        time.sleep(CHECK_INTERVAL + backoff)
 
 _started = False
 def start():
