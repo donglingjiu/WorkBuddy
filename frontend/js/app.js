@@ -138,7 +138,7 @@ async function loadModels(){
   const l = r.items || r, def = r.default;
   const opts = l.map(m => '<option value="' + m.id + '">' + m.name + (m.configured ? " ✓" : " (未配Key)") + '</option>').join("");
   $("#model-select").innerHTML = opts;
-  $("#cfg-model").innerHTML = opts;
+  $("#cfg-model").innerHTML = opts; window.WB_MODELS = l;
   $("#tk-model").innerHTML = '<option value="">跟随默认</option>' + opts;
   const saved = localStorage.getItem("wb_model");
   const sel = (saved && l.find(m => m.id === saved && m.configured)) ||
@@ -156,8 +156,25 @@ $("#model-select").onchange = function(){
   }
 };
 function updateKeyStatus(){
-  const opt = $("#cfg-model").selectedOptions[0];
-  if(opt) $("#key-status").textContent = opt.textContent.indexOf("✓") >= 0 ? "该模型 Key 已配置 ✓" : "该模型尚未配置 Key，粘贴后点保存";
+const opt = $("#cfg-model").selectedOptions[0];
+if(!opt) return;
+const it = (window.WB_MODELS||[]).find(x => x.id === opt.value);
+const masked = (it && it.masked) ? "，已保存 " + it.masked + "（要换就贴新Key，留空=保持不变）" : "";
+$("#key-status").textContent = (opt.textContent.indexOf("✓") >= 0 ? "该模型 Key 已配置 ✓" + masked : "该模型尚未配置 Key，粘贴后点保存");
+updateKeyHint();
+}
+const KEY_HINTS = [
+[/智谱|zhipu/i, "粘贴 API Key（智谱：open.bigmodel.cn 控制台获取）"],
+[/混元|hunyuan|腾讯/i, "粘贴 API Key（腾讯云：console.cloud.tencent.com → API 密钥管理）"],
+[/deepseek/i, "粘贴 API Key（DeepSeek 开放平台：platform.deepseek.com）"],
+[/kimi|moonshot|月之/i, "粘贴 API Key（月之暗面：platform.moonshot.cn）"],
+[/custom|自定义/i, "粘贴 API Key（OpenAI 兼容端点的 Key）"]
+];
+function updateKeyHint(){
+const opt = $("#cfg-model").selectedOptions[0];
+if(!opt) return;
+const h = KEY_HINTS.find(p => p[0].test(opt.textContent));
+$("#cfg-key").placeholder = h ? h[1] : "粘贴 API Key";
 }
 $("#cfg-model").onchange = updateKeyStatus;
 $("#btn-key-save").onclick = async () => {
