@@ -58,11 +58,11 @@ async def _chat_stream_one(messages, model_id, on_delta=None, temperature=0.3, m
 
 # ===== v1.11.2 模型兜底链 (免费优先; 链表在此可调; 异源模型配key后在此手动加链尾) =====
 _FALLBACK_CHAINS = {
-    "zhipu-flash":   ["zhipu-flash53", "zhipu-plus", "zhipu54", "zhipu"],
-    "zhipu-flash53": ["zhipu-flash", "zhipu-plus", "zhipu54", "zhipu"],
-    "zhipu-plus":    ["zhipu-flash", "zhipu-flash53", "zhipu54", "zhipu"],
-    "zhipu54":       ["zhipu-flash", "zhipu-flash53", "zhipu-plus", "zhipu"],
-    "zhipu":         ["zhipu-flash", "zhipu-flash53", "zhipu-plus", "zhipu54"],
+    "zhipu-flash": ["zhipu-flash53"],
+    "zhipu-flash53": ["zhipu-flash"],
+    "zhipu-plus": ["zhipu-flash", "zhipu-flash53"],
+    "zhipu54": ["zhipu-flash", "zhipu-flash53"],
+    "zhipu": ["zhipu-flash", "zhipu-flash53"],
 }
 
 async def chat_stream(messages, model_id, on_delta=None, temperature=0.3, max_tokens=4096, max_retries=3, cancel_check=None):
