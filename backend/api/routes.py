@@ -41,10 +41,15 @@ class KeyIn(BaseModel):
 async def health(): return {"status": "ok", "version": "1.11.2"}
 @router.get("/env/probe")
 async def env_probe(): return probe()
+def _mask(s):
+    if not s:
+        return ""
+    return (s[:4] + "****" + s[-4:]) if len(s) > 12 else "已设置"
+
 @router.get("/models")
 async def models():
     return {"default": cfg.default_model(),
-            "items": [{"id": k, "name": v.get("name"), "configured": bool(cfg.model_api_key(k))}
+            "items": [{"id": k, "name": v.get("name"), "configured": bool(cfg.model_api_key(k)), "masked": _mask(cfg.model_api_key(k))}
                       for k, v in cfg.models_registry().items()]}
 @router.post("/config/key")
 async def set_key(inp: KeyIn):
