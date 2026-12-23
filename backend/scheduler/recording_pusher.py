@@ -87,13 +87,13 @@ def _loop():
                         print("[trace] digest-quarantine %s (%r)" % (os.path.basename(_cand), _re), flush=True)
                         continue
                     if os.path.basename(_cand) in _sent:
-                        break
+                        continue
                     _target = _cand
                     break
                 if _target:
                     if len(_txt) > 1800:
                         _txt = _txt[:1800] + "\n…(已截断, 完整版见 data/digest)"
-                    _msg = "晨报 %s\n%s" % (os.path.basename(_target), _txt)
+                    _msg = "%s %s\n%s" % (("班报" if "班报" in os.path.basename(_target) else "晨报"), os.path.basename(_target), _txt)
                     from backend.connectors import wechat_ilink as _W
                     try:
                         _res = _W.send_text(_msg)

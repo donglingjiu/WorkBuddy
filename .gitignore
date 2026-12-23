@@ -9,3 +9,4 @@ tree.txt
 config/config.yaml
 logs/
 _source_bundle.txt
+*.bak
