@@ -6,3 +6,6 @@ data/
 all_code.txt
 tree.txt
 *.bak*
+config/config.yaml
+logs/
+_source_bundle.txt
