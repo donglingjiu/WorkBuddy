@@ -1,0 +1,12 @@
+.venv/
+.pytest_cache/
+__pycache__/
+data/
+*.zip
+all_code.txt
+tree.txt
+*.bak*
+config/config.yaml
+logs/
+_source_bundle.txt
+*.bak

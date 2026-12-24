@@ -1,0 +1,16 @@
+server:
+  host: "127.0.0.1"
+  port: 8718
+agent:
+  max_steps: 30
+  cmd_timeout: 180
+safety:
+  require_approval_high: true
+scheduler:
+  enabled: true
+notify:
+  desktop: true
+  wecom_webhook: ""
+  feishu_webhook: ""
+  dingtalk_webhook: ""
+api_keys: {}
