@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOTS = [r"C:/Users/ghfan/Documents", r"C:/Users/ghfan/Downloads",
          r"C:/Users/ghfan/OneDrive", r"C:/Users/ghfan/SecondBrain"]  # 全盘改 ROOTS=["C:/"] 但建议目录制
-EXCLUDE = {"__pycache__","node_modules","AppData","$Recycle.Bin","_trash",".git",".venv","WorkBuddy","quizduck"}
+EXCLUDE = {"__pycache__","harvest","node_modules","AppData","$Recycle.Bin","_trash",".git",".venv","WorkBuddy","quizduck"}
 EXTS = {".pdf",".docx",".xlsx",".pptx",".md",".txt",".csv",".html"}   # 旧 .doc/.ppt 二期走 comtypes
 OUT = Path(r"C:/Users/ghfan/SecondBrain/harvest")   # 指定沉淀目录（可改）
 STATE = OUT / ".harvest_state.jsonl"                # 增量账本
@@ -49,8 +49,8 @@ def parse(p: Path) -> str:
         return f"[解析失败 {ext}: {e}]"
     return ""
 
-PROMPT = ('你是文档归纳器。只输出JSON: {"tldr":"三句内摘要","points":["要点≤8条"],'
-          '"tags":["标签≤5个"]}\n标题: {t}\n---\n{b}')
+PROMPT = ('你是文档归纳器。只输出JSON: {{"tldr":"三句内摘要","points":["要点≤8条"],'
+          '"tags":["标签≤5个"]}}\n标题: {t}\n---\n{b}')
 
 async def summarize(title, body):
     if len(body) > MAX_CHARS: body = body[:MAX_CHARS] + "\n...[截断]"
@@ -90,7 +90,7 @@ def main():
             STATE.open("a",encoding="utf-8").write(json.dumps({"fp":fp(p),"path":str(p),"out":str(dest)},ensure_ascii=False)+"\n")
             ok += 1; lines.append(f"✓ {p.name} → {dest.name}")
         except Exception as e:
-            lines.append(f"✗ {p.name} 归纳失败（明日自动重试）: {str(e)[:60]}")   # LLM错误不入账→次日重试
+            lines.append(f"✗ {p.name} 归纳失败（明日自动重试）: {type(e).__name__}: {str(e)[:80]}")   # LLM错误不入账→次日重试
     lines.insert(1, f"沉淀 {ok} 份"); print("\n".join(lines))
 
 if __name__ == "__main__":
