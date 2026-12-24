@@ -1,3 +1,4 @@
 @echo off
 cd /d C:\Users\ghfan\WorkBuddy
-cmd /c ".\.venv\Scripts\python.exe harvest_docs.py 1>>data\logs\harvest.log 2>>data\logs\harvest.log"
+set PYTHONIOENCODING=utf-8
+cmd /c ".\.venv\Scripts\python.exe -u harvest_docs.py >>data\logs\harvest.log 2>&1"
