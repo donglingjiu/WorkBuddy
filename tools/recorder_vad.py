@@ -15,7 +15,8 @@ try:
     sys.stdout.reconfigure(errors="replace"); sys.stderr.reconfigure(errors="replace")
 except Exception:
     pass
-if ctypes.windll.kernel32.CreateMutexW(None, False, "WorkBuddy_vad_mutex") and ctypes.windll.kernel32.GetLastError() == 183:
+_k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+if _k32.CreateMutexW(None, False, "WorkBuddy_vad_mutex") and ctypes.get_last_error() == 183:
     print("[vad] \u5df2\u6709\u5b9e\u4f8b\u5728\u8dd1, \u9000\u51fa"); raise SystemExit(0)
 SR, BL, PRE_BL, SILENCE_BL, MAXSEC = 16000, 1600, 20, 100, 600.0
 OUT = Path.home() / "Recordings"; META = OUT / "events.jsonl"
