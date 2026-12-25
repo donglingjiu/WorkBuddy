@@ -82,7 +82,7 @@ def main():
                 lines.append("[%02d:%02d] %s" % (m, sec, s.text.strip()))
             open(md, "w", encoding="utf-8").write("\n".join(lines) + "\n")
             ok += 1
-            print("  -> %s (%d 段)%s" % (md, len(lines) - 4, "" if len(lines) > 4 else "  ⚠ 0段语音: 音源静音? loopback只录电脑播放的声音, 对麦克风说话录不到"))
+            print("  -> %s (%d 段)%s" % (md, len(lines) - 4, "" if len(lines) > 4 else "  ⚠ 0段语音: RMS低=音源静音; RMS高=有声但非语音(稳态噪声/自噪,见vad.log标定)"))
         except Exception as e:
             print("  x 失败: %r" % e)
     print("完成: %d/%d 成功, 输出 %s" % (ok, len(todo), OUT))
