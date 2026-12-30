@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """transcribe - 录音转写 (faster-whisper, 本地免费)
 用法: python tools/transcribe.py [--model small] [--date 20261215] [--lang zh]
 输出: ~/Recordings/transcripts/<wav名>.md (带[分:秒]时间戳; 同名已存在=跳过, 幂等)
@@ -68,6 +68,7 @@ def main():
                 w, language=a.lang, vad_filter=True,
                 vad_parameters=dict(min_silence_duration_ms=500, speech_pad_ms=200, max_speech_duration_s=28),
                 condition_on_previous_text=False,
+        initial_prompt='以下是普通话的对话。',
                 temperature=0.0,
                 no_speech_threshold=0.45,
                 compression_ratio_threshold=2.0,
@@ -79,10 +80,11 @@ def main():
                      "- 时长: %.1f 分钟 | 模型: %s" % (info.duration / 60.0, a.model), ""]
             for s in segs:
                 m, sec = divmod(int(s.start), 60)
-                lines.append("[%02d:%02d] %s" % (m, sec, s.text.strip()))
+                lp=getattr(s,"avg_logprob",0.0); import re as _re; fl="循" if _re.search(r"(.+?)\1\1\1\1\1\1", s.text) else ("稳" if lp>-0.5 else ("疑" if lp>-1.0 else "险"))
+lines.append("[%02d:%02d|%s] %s" % (m, sec, fl, s.text.strip()))
             open(md, "w", encoding="utf-8").write("\n".join(lines) + "\n")
             ok += 1
-            print("  -> %s (%d 段)%s" % (md, len(lines) - 4, "" if len(lines) > 4 else "  ⚠ 0段语音: RMS低=音源静音; RMS高=有声但非语音(稳态噪声/自噪,见vad.log标定)"))
+            print("  -> %s (%d 段)%s" % (md, len(lines) - 4, "" if len(lines) > 4 else "  ⚠ 0段语音: 轻语音RMS≈环境底噪(40-70)属正常; 有无人声以段数与稳/疑/险为准"))
         except Exception as e:
             print("  x 失败: %r" % e)
     print("完成: %d/%d 成功, 输出 %s" % (ok, len(todo), OUT))
@@ -90,3 +92,7 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+
+

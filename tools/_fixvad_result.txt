@@ -1,0 +1,12 @@
+﻿FIXED WorkBuddy_vad_day02
+FIXED WorkBuddy_vad_day04
+FIXED WorkBuddy_vad_day06
+FIXED WorkBuddy_vad_day08
+FIXED WorkBuddy_vad_day10
+FIXED WorkBuddy_vad_day14
+FIXED WorkBuddy_vad_day16
+FIXED WorkBuddy_vad_day18
+FIXED WorkBuddy_vad_day20
+FIXED WorkBuddy_vad_day22
+FIXED WorkBuddy_vad_night
+FIXED WorkBuddy_vad_noon

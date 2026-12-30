@@ -9,6 +9,7 @@ from pathlib import Path
 from backend import config as cfg
 from backend.connectors import wechat_ilink as il
 from backend.connectors import wechat_push as sc
+from backend.connectors.notify import desktop_notify
 
 STORE = cfg.DATA / "sentinel.json"
 SNAP = cfg.DATA / "sentinel_snap.json"
@@ -114,7 +115,10 @@ def _push(title, desp):
     if r1.get("ok"): return {"via": "ilink", "detail": r1.get("detail")}
     r2 = sc.send(title[:32], desp[:2800])
     if r2.get("ok"): return {"via": "serverchan", "detail": r2.get("detail")}
-    return {"via": "none", "ilink": r1.get("detail"), "serverchan": r2.get("detail")}
+    try:
+        desktop_notify(title[:80], desp[:800]); return {"via": "desktop", "ilink": r1.get("detail"), "serverchan": r2.get("detail")}
+    except Exception:
+        return {"via": "none", "ilink": r1.get("detail"), "serverchan": r2.get("detail")}
 
 def trigger(force=False):
     c = _cfg()
