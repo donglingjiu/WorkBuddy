@@ -10,3 +10,7 @@ config/config.yaml
 logs/
 _source_bundle.txt
 *.bak
+
+_testround/
+assets/*.wav
+assets/poem_transcript_1719.md
